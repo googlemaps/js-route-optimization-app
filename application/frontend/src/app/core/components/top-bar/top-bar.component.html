@@ -1,5 +1,17 @@
 <app-logo></app-logo>
 <app-dataset *ngIf="started"></app-dataset>
-<a (click)="onHelp()" class="help-icon blue-svg-icon" *ngIf="started">
-  <mat-icon svgIcon="help-filled"></mat-icon>
-</a>
+<div *ngIf="started" class="top-bar-actions">
+  <mat-button-toggle-group class="view-toggle" aria-label="Workspace mode" value="planner">
+    <mat-button-toggle value="planner">
+      <mat-icon>map</mat-icon>
+      Planner
+    </mat-button-toggle>
+    <mat-button-toggle value="chat">
+      <mat-icon>chat</mat-icon>
+      Chat
+    </mat-button-toggle>
+  </mat-button-toggle-group>
+  <a (click)="onHelp()" class="help-icon blue-svg-icon">
+    <mat-icon svgIcon="help-filled"></mat-icon>
+  </a>
+</div>

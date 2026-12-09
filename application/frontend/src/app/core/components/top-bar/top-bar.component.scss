@@ -1,9 +1,26 @@
+@use '../../../../styles/variables' as colors;
+
 :host {
   border-bottom: 2px solid #e0e0e0;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+}
+
+.top-bar-actions {
+  display: flex;
+  align-items: center;
+}
+
+.view-toggle {
+  --mat-standard-button-toggle-selected-state-background-color: #{colors.$blue-lightest};
+  --mat-standard-button-toggle-selected-state-text-color: #{colors.$blue};
+
+  mat-icon {
+    margin-right: 0.25rem;
+    vertical-align: middle;
+  }
 }
 
 .help-icon {
