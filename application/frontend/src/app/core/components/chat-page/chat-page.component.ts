@@ -18,26 +18,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 
 @Component({
   selector: 'app-chat-page',
-  template: `
-    <main>
-      <h1>Chat</h1>
-      <p>Chat is not available yet.</p>
-    </main>
-  `,
-  styles: [
-    `
-      :host {
-        display: block;
-        flex: 1;
-        min-height: 0;
-        overflow: auto;
-      }
-
-      main {
-        padding: 1.5rem;
-      }
-    `,
-  ],
+  templateUrl: './chat-page.component.html',
+  styleUrls: ['./chat-page.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ChatPageComponent {}
