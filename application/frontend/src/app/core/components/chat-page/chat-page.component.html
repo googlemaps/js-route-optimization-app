@@ -1,4 +1,11 @@
 <main>
-  <h1>Chat</h1>
-  <p>Chat is not available yet.</p>
+  <div #chatPane class="chat-pane">
+    <div class="chat-placeholder">
+      <h1>Chat</h1>
+      <p>Chat is not available yet.</p>
+    </div>
+  </div>
+  <div #mapPane class="map-pane">
+    <app-map-wrapper mapId="chat-map-container" [options]="options$ | async"></app-map-wrapper>
+  </div>
 </main>

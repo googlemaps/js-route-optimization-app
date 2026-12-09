@@ -1,10 +1,28 @@
 :host {
-  display: block;
+  display: flex;
   flex: 1;
   min-height: 0;
-  overflow: auto;
 }
 
 main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-pane,
+.map-pane {
+  min-width: 0;
+}
+
+.chat-pane {
+  overflow: auto;
+}
+
+.chat-placeholder {
   padding: 1.5rem;
+}
+
+.map-pane {
+  overflow: hidden;
 }

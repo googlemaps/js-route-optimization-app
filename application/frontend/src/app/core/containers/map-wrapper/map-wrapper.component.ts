@@ -42,8 +42,8 @@ export interface MapInitializeEvent {
 })
 export class MapWrapperComponent implements OnInit, OnDestroy {
   @Input() options: google.maps.MapOptions;
+  @Input() @HostBinding('attr.id') mapId = 'google-map-container';
   @Output() mapInitialize = new EventEmitter<MapInitializeEvent>();
-  @HostBinding('attr.id') readonly mapId = 'google-map-container';
   private readonly subscriptions: Subscription[] = [];
   private previousMapWidth: number;
 

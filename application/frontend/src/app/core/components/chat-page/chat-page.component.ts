@@ -14,12 +14,56 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  NgZone,
+  OnDestroy,
+  ViewChild,
+} from '@angular/core';
+import { select, Store } from '@ngrx/store';
+import { take } from 'rxjs/operators';
+import Split from 'split.js';
+import { State } from 'src/app/reducers';
+import { selectMapOptions } from '../../selectors/config.selectors';
+import { MapService } from '../../services/map.service';
 
 @Component({
   selector: 'app-chat-page',
   templateUrl: './chat-page.component.html',
   styleUrls: ['./chat-page.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [MapService],
 })
-export class ChatPageComponent {}
+export class ChatPageComponent implements AfterViewInit, OnDestroy {
+  @ViewChild('chatPane', { static: true }) private chatPane!: ElementRef<HTMLElement>;
+  @ViewChild('mapPane', { static: true }) private mapPane!: ElementRef<HTMLElement>;
+
+  readonly options$ = this.store.pipe(select(selectMapOptions), take(1));
+  private split?: Split.Instance;
+
+  constructor(private store: Store<State>, private zone: NgZone) {}
+
+  ngAfterViewInit(): void {
+    this.zone.runOutsideAngular(() => {
+      this.split = Split([this.chatPane.nativeElement, this.mapPane.nativeElement], {
+        direction: 'horizontal',
+        sizes: [50, 50],
+        minSize: 0,
+        gutterSize: 15,
+        gutterStyle: (_dimension, size) => ({
+          width: `${size}px`,
+          boxSizing: 'border-box',
+          border: 'solid #b4b4b4',
+          borderWidth: '0 1px',
+        }),
+      });
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.split?.destroy();
+  }
+}
