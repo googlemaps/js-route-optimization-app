@@ -13,9 +13,10 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
-import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { DocumentationActions } from '../../actions';
+import { WorkspaceMode } from '../../models';
 
 @Component({
   selector: 'app-top-bar',
@@ -25,6 +26,9 @@ import { DocumentationActions } from '../../actions';
 })
 export class TopBarComponent {
   @Input() started: boolean;
+  @Input() workspaceMode: WorkspaceMode;
+  @Output() workspaceModeChange = new EventEmitter<WorkspaceMode>();
+
   constructor(private store: Store) {}
 
   onHelp(): void {

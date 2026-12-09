@@ -50,6 +50,7 @@ describe('TopBarComponent', () => {
 
     fixture = TestBed.createComponent(TopBarComponent);
     component = fixture.componentInstance;
+    fixture.componentRef.setInput('workspaceMode', 'planner');
     fixture.detectChanges();
   });
 
@@ -61,10 +62,11 @@ describe('TopBarComponent', () => {
     expect(fixture.debugElement.query(By.css('.top-bar-actions'))).toBeNull();
   });
 
-  it('defaults to Planner and allows switching to Chat without dispatching an action', () => {
+  it('reflects the selected mode and emits changes without dispatching an action', () => {
     fixture.componentRef.setInput('started', true);
     fixture.detectChanges();
     const dispatch = spyOn(TestBed.inject(MockStore), 'dispatch');
+    const emitMode = spyOn(component.workspaceModeChange, 'emit');
     const [planner, chat] = fixture.debugElement.queryAll(By.directive(MatButtonToggle));
     const plannerToggle = planner.injector.get(MatButtonToggle);
     const chatToggle = chat.injector.get(MatButtonToggle);
@@ -76,6 +78,7 @@ describe('TopBarComponent', () => {
     const chatButton: HTMLButtonElement = chat.query(By.css('button')).nativeElement;
     chatButton.click();
 
+    expect(emitMode).toHaveBeenCalledOnceWith('chat');
     expect(chatToggle.checked).toBeTrue();
     expect(plannerToggle.checked).toBeFalse();
     expect(dispatch).not.toHaveBeenCalled();

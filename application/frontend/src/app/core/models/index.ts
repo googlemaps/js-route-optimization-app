@@ -46,3 +46,4 @@ export * from './vehicle.model';
 export * from './visit-category';
 export * from './visit-request.model';
 export * from './visit.model';
+export * from './workspace-mode';

@@ -88,6 +88,7 @@ import {
 } from './containers';
 import { DownloadPdfDialogComponent } from './containers/download-pdf-dialog/download-pdf-dialog.component';
 import { PdfMapComponent } from './containers/pdf-map/pdf-map.component';
+import { ChatPageComponent } from './components/chat-page/chat-page.component';
 import { ConfirmBulkEditDialogComponent } from './components/confirm-bulk-edit-dialog/confirm-bulk-edit-dialog.component';
 import { CsvHelpDialogComponent } from './containers/csv-help-dialog/csv-help-dialog.component';
 import { TopBarComponent } from './components/top-bar/top-bar.component';
@@ -184,6 +185,7 @@ export const CONTAINERS = [
   declarations: [
     COMPONENTS,
     CONTAINERS,
+    ChatPageComponent,
     CsvUploadDialogComponent,
     DownloadPdfDialogComponent,
     DownloadDistanceMatrixDialogComponent,

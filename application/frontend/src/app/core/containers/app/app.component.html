@@ -1,5 +1,5 @@
-<app-top-bar [started]="started$ | async"> </app-top-bar>
-<div class="core-content">
+<app-top-bar [started]="started$ | async" [(workspaceMode)]="workspaceMode"></app-top-bar>
+<div class="core-content" [hidden]="workspaceMode === 'chat' && (started$ | async)">
   <app-side-bar *ngIf="started$ | async"> </app-side-bar>
   <app-body
     [page]="page$ | async"
@@ -9,4 +9,5 @@
     (splitSizesChange)="onSplitSizesChange($event)">
   </app-body>
 </div>
+<app-chat-page *ngIf="workspaceMode === 'chat' && (started$ | async)"></app-chat-page>
 <app-shared-defs></app-shared-defs>

@@ -9,3 +9,7 @@
   flex-direction: row;
   height: 100%;
 }
+
+.core-content[hidden] {
+  display: none;
+}

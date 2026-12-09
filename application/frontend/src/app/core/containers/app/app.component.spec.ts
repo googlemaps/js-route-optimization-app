@@ -18,9 +18,11 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Actions } from '@ngrx/effects';
 import { provideMockActions } from '@ngrx/effects/testing';
-import { provideMockStore } from '@ngrx/store/testing';
+import { By } from '@angular/platform-browser';
+import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { Observable } from 'rxjs';
-import { Page } from '../../models';
+import { ChatPageComponent } from '../../components/chat-page/chat-page.component';
+import { Page, WorkspaceMode } from '../../models';
 import DispatcherApiSelectors from '../../selectors/dispatcher-api.selectors';
 import * as fromUI from '../../selectors/ui.selectors';
 import { AppComponent } from './app.component';
@@ -55,6 +57,8 @@ class MockSharedDefsComponent {}
 })
 export class MockTopBarComponent {
   @Input() started: boolean;
+  @Input() workspaceMode: WorkspaceMode;
+  @Output() workspaceModeChange = new EventEmitter<WorkspaceMode>();
 }
 
 describe('AppComponent', () => {
@@ -68,6 +72,7 @@ describe('AppComponent', () => {
         MockSideBarComponent,
         MockTopBarComponent,
         AppComponent,
+        ChatPageComponent,
       ],
       providers: [
         provideMockStore({
@@ -86,12 +91,50 @@ describe('AppComponent', () => {
     actions$ = TestBed.inject(Actions);
   });
 
-  it('should create the app', () => {
+  it('keeps the existing body visible before the workspace starts', () => {
     const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
 
-    const app = fixture.debugElement.componentInstance;
-    expect(app).toBeTruthy();
+    const planner: HTMLElement = fixture.debugElement.query(By.css('.core-content')).nativeElement;
+    expect(planner.hidden).toBeFalse();
+    expect(fixture.debugElement.query(By.directive(MockBodyComponent))).not.toBeNull();
+    expect(fixture.debugElement.query(By.directive(ChatPageComponent))).toBeNull();
+  });
 
-    fixture.destroy();
+  it('switches between Planner and Chat without remounting the planner body', () => {
+    TestBed.inject(MockStore).overrideSelector(fromUI.selectStarted, true);
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+
+    const topBar: MockTopBarComponent = fixture.debugElement.query(
+      By.directive(MockTopBarComponent)
+    ).componentInstance;
+    const planner: HTMLElement = fixture.debugElement.query(By.css('.core-content')).nativeElement;
+    const body = fixture.debugElement.query(By.directive(MockBodyComponent)).componentInstance;
+    expect(topBar.workspaceMode).toBe('planner');
+    expect(getComputedStyle(planner).display).toBe('flex');
+    expect(fixture.debugElement.query(By.directive(ChatPageComponent))).toBeNull();
+
+    topBar.workspaceModeChange.emit('chat');
+    fixture.detectChanges();
+
+    expect(topBar.workspaceMode).toBe('chat');
+    expect(getComputedStyle(planner).display).toBe('none');
+    expect(fixture.debugElement.query(By.css('app-chat-page h1')).nativeElement.textContent).toBe(
+      'Chat'
+    );
+    expect(fixture.debugElement.query(By.directive(MockBodyComponent)).componentInstance).toBe(
+      body
+    );
+
+    topBar.workspaceModeChange.emit('planner');
+    fixture.detectChanges();
+
+    expect(topBar.workspaceMode).toBe('planner');
+    expect(getComputedStyle(planner).display).toBe('flex');
+    expect(fixture.debugElement.query(By.directive(ChatPageComponent))).toBeNull();
+    expect(fixture.debugElement.query(By.directive(MockBodyComponent)).componentInstance).toBe(
+      body
+    );
   });
 });

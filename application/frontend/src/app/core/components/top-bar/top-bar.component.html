@@ -1,7 +1,11 @@
 <app-logo></app-logo>
 <app-dataset *ngIf="started"></app-dataset>
 <div *ngIf="started" class="top-bar-actions">
-  <mat-button-toggle-group class="view-toggle" aria-label="Workspace mode" value="planner">
+  <mat-button-toggle-group
+    class="view-toggle"
+    aria-label="Workspace mode"
+    [value]="workspaceMode"
+    (change)="workspaceModeChange.emit($event.value)">
     <mat-button-toggle value="planner">
       <mat-icon>map</mat-icon>
       Planner

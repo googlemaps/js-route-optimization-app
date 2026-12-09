@@ -21,7 +21,7 @@ import { select, Store } from '@ngrx/store';
 import { Observable, combineLatest } from 'rxjs';
 import * as fromRoot from 'src/app/reducers';
 import { UIActions } from '../../actions';
-import { Page } from '../../models';
+import { Page, WorkspaceMode } from '../../models';
 import DispatcherApiSelectors from '../../selectors/dispatcher-api.selectors';
 import * as fromUI from '../../selectors/ui.selectors';
 import { map } from 'rxjs/operators';
@@ -38,6 +38,7 @@ export class AppComponent {
   readonly started$: Observable<boolean>;
   readonly splitSizes$: Observable<number[]>;
   readonly page$: Observable<Page>;
+  workspaceMode: WorkspaceMode = 'planner';
 
   constructor(
     domSanitizer: DomSanitizer,
