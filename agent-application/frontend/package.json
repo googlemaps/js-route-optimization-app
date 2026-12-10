@@ -36,7 +36,7 @@
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "^2.0.1",
     "@analogjs/vitest-angular": "^2.0.1",
-    "@angular/build": "^20.3.8",
+    "@angular/build": "^22.3.1",
     "@angular/cli": "^20.3.8",
     "@angular/compiler-cli": "^20.3.0",
     "@types/google.maps": "^3.58.1",
