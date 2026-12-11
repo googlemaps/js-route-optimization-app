@@ -180,6 +180,9 @@ Populate `application/.env` file with the details of your Google Cloud project a
 | STORAGE_BUCKET_NAME | (Optional) Storage bucket to save scenario/solution files (when `ALLOW_USER_GCS_STORAGE` is enabled) |  |
 | STORAGE_PROJECT_ID | ID of the project that owns the **Storage** bucket referenced in `STORAGE_BUCKET_NAME` (if different than `PROJECT_ID`) | If not set, `PROJECT_ID` is used |
 | STORAGE_CREDENTIALS | Path to a service account credentials JSON file to authenticate Storage API requests (if different than default or `GOOGLE_APPLICATION_CREDENTIALS`) | *Default application credentials* |
+| AGENT_MODEL | Gemini model used by the route optimization agent (`/api/agent/*`). Requires the **Vertex AI API** (`aiplatform.googleapis.com`) to be enabled in `PROJECT_ID`. | `gemini-3.5-flash` |
+| VERTEX_AI_LOCATION | Vertex AI location used to call `AGENT_MODEL` | `global` |
+| AGENT_MAX_TURNS | Maximum number of model turns the route optimization agent may take per request | `15` |
 
 Template:
 

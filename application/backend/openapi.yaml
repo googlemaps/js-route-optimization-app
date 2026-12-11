@@ -64,6 +64,53 @@ paths:
                 type: string
 
 
+  # agent
+  /api/agent/test:
+    get:
+      description:
+        Runs a fixed connectivity-test prompt through a Gemini (Vertex AI) agent equipped with the
+        `route-optimization-api` skill and the **Route Optimization** MCP server tools.
+        Billable solves are blocked; the agent validates its model with `VALIDATE_ONLY`.
+      responses:
+        200:
+          description:
+            The agent's final response and a trace of the tool calls it made.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  prompt:
+                    type: string
+                  model:
+                    type: string
+                  response:
+                    type: string
+                    description: Final agent response (Markdown)
+                  toolCalls:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        args:
+                          type: object
+                        isError:
+                          type: boolean
+                        result: {}
+        500:
+          description:
+            The agent failed to run.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+
+
   # scenarios
   /api/scenarios:
     description:

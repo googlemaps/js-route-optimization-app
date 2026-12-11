@@ -21,6 +21,7 @@ import compression from "compression";
 import cors from "cors";
 import express, { Response, Request } from "express";
 
+import { router as agentRoutes } from "./routes/agent";
 import { router as apiRoutes } from "./routes/api";
 import { router as optimizationRoutes } from "./routes/optimization";
 
@@ -139,3 +140,4 @@ if (process.env.FRONTEND_PROXY) {
 // other routes
 app.use("/api", apiRoutes);
 app.use("/api/optimization", optimizationRoutes);
+app.use("/api/agent", agentRoutes);
