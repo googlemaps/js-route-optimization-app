@@ -18,6 +18,24 @@ resource "google_project_iam_binding" "cloudoptimization_editor" {
   ]
 }
 
+# Route optimization agent IAM
+resource "google_project_iam_member" "vertex_ai_user" {
+  project = data.google_project.project.id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.fleetrouting_app.email}"
+
+  depends_on = [
+    google_project_service.vertex_ai
+  ]
+}
+
+# required to send the x-goog-user-project header to the Route Optimization MCP server
+resource "google_project_iam_member" "service_usage_consumer" {
+  project = data.google_project.project.id
+  role    = "roles/serviceusage.serviceUsageConsumer"
+  member  = "serviceAccount:${google_service_account.fleetrouting_app.email}"
+}
+
 # allow cloud run service agent to read from image repo
 # (https://cloud.google.com/iam/docs/service-agents)
 # service agent acccount may not be immediately available

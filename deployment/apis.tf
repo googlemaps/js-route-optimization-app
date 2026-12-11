@@ -14,6 +14,10 @@ resource "google_project_service" "optimization" {
   ]
 }
 
+resource "google_project_service" "vertex_ai" {
+  service = "aiplatform.googleapis.com"
+}
+
 # maps platform
 resource "google_project_service" "maps_javascript" {
   service = "maps-backend.googleapis.com"

@@ -35,7 +35,9 @@ Container images are pulled from an **Artifact Registry**
 repository in the `fleetrouting-app-ops` project.
 
 The Cloud Run service runs as a dedicated **Service Account** (`fleetrouting-app`)
-with the *Route Optimization Editor* (`roles/routeoptimization.editor`) IAM role.
+with the *Route Optimization Editor* (`roles/routeoptimization.editor`),
+*Vertex AI User* (`roles/aiplatform.user`), and
+*Service Usage Consumer* (`roles/serviceusage.serviceUsageConsumer`) IAM roles.
 The Cloud Run instances run on a **private VPC network** (i.e. not publicly-accessible).
 *No default VPCs or service accounts are utilized*.
 
@@ -87,6 +89,7 @@ are enabled for the project:
   - Secret Manager
   - Serverless VPC Access
   - Storage
+  - Vertex AI API
 - Optimization
   - Route Optimization API
 - Google Maps
@@ -137,6 +140,8 @@ The backend service is a **Node.js Express API**, written in **TypeScript**.
   **Route Optimization client library**
 - If configured, writes and reads *scenario* and *solution* JSON files
   to/from Google Cloud Storage with the Google Cloud Storage client library
+- Runs a route optimization agent (Gemini on **Vertex AI**) that uses the
+  `route-optimization-api` skill and the **Route Optimization MCP server**
 - Requests have 1-hour to allow for long-running optimization requests
 
 ---
@@ -170,8 +175,10 @@ Development:
 ### Backend
 Runtime:
 - Express
-- Google Maps Route Optimization Client
 - Google Cloud Storage Client
+- Google Gen AI SDK
+- Google Maps Route Optimization Client
+- MCP TypeScript Client
 - Pino
 
 Development:
@@ -196,4 +203,6 @@ The following external APIs are used by the app:
     - Places API
     - Static Maps API
     - Route Optimization API
+    - Route Optimization MCP server
 - Google Cloud Storage API
+- Vertex AI API

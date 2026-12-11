@@ -52,7 +52,7 @@ Follow the instructions in Google's documentation to
 [enable billing for your new project](https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project).
 
 ### Enable APIs
-The frontend application depends on the following APIs:
+The application depends on the following APIs:
 - **Route Optimization API**
 - **Google Maps Distance Matrix**
 - **Google Maps for Fleet Routing**
@@ -61,6 +61,7 @@ The frontend application depends on the following APIs:
 - **Google Maps Places**
 - **Google Maps Static Maps**
 - **Google Maps Routes API**
+- **Vertex AI API** (route optimization agent)
 
 Find and enable each of these APIs in the [**APIs & Services > Library**](https://console.cloud.google.com/apis/library)
 section of Cloud Console or run the following `gcloud` commands:
@@ -79,6 +80,8 @@ gcloud services enable places-backend.googleapis.com --project {PROJECT_ID}
 gcloud services enable static-maps-backend.googleapis.com --project {PROJECT_ID}
 # routes
 gcloud services enable routes.googleapis.com --project {PROJECT_ID}
+# vertex ai
+gcloud services enable aiplatform.googleapis.com --project {PROJECT_ID}
 ```
 
 ### Create API Key
@@ -110,19 +113,33 @@ gcloud iam service-accounts create fleetrouting-app \
 ```
 
 ### IAM
-Grant your new service account the **Route Optimization Editor**
-(`roles/routeoptimization.editor`) role,
-which is required for **Route Optimization** requests.
+Grant your new service account the following roles:
+- **Route Optimization Editor** (`roles/routeoptimization.editor`),
+  required for **Route Optimization** requests
+- **Vertex AI User** (`roles/aiplatform.user`),
+  required for the route optimization agent to call Gemini
+- **Service Usage Consumer** (`roles/serviceusage.serviceUsageConsumer`),
+  required for the route optimization agent to call the **Route Optimization MCP server**
 
-Add the role to the service account's permissions
+Add the roles to the service account's permissions
 in the [**IAM & Admin > IAM**](https://console.cloud.google.com/iam-admin/iam)
-section of Cloud Console, or run the following `gcloud` command:
+section of Cloud Console, or run the following `gcloud` commands:
 
 ```sh
 gcloud projects add-iam-policy-binding {PROJECT_ID} \
   --member=serviceAccount:fleetrouting-app@{PROJECT_ID}.iam.gserviceaccount.com \
   --role=roles/routeoptimization.editor
+gcloud projects add-iam-policy-binding {PROJECT_ID} \
+  --member=serviceAccount:fleetrouting-app@{PROJECT_ID}.iam.gserviceaccount.com \
+  --role=roles/aiplatform.user
+gcloud projects add-iam-policy-binding {PROJECT_ID} \
+  --member=serviceAccount:fleetrouting-app@{PROJECT_ID}.iam.gserviceaccount.com \
+  --role=roles/serviceusage.serviceUsageConsumer
 ```
+
+> The **Route Optimization MCP server** must also be enabled for your project
+> by Google (ask your Google representative).
+> Without it, the server connects but lists no tools.
 
 ---
 ## Local Environment Setup
@@ -180,7 +197,7 @@ Populate `application/.env` file with the details of your Google Cloud project a
 | STORAGE_BUCKET_NAME | (Optional) Storage bucket to save scenario/solution files (when `ALLOW_USER_GCS_STORAGE` is enabled) |  |
 | STORAGE_PROJECT_ID | ID of the project that owns the **Storage** bucket referenced in `STORAGE_BUCKET_NAME` (if different than `PROJECT_ID`) | If not set, `PROJECT_ID` is used |
 | STORAGE_CREDENTIALS | Path to a service account credentials JSON file to authenticate Storage API requests (if different than default or `GOOGLE_APPLICATION_CREDENTIALS`) | *Default application credentials* |
-| AGENT_MODEL | Gemini model used by the route optimization agent (`/api/agent/*`). Requires the **Vertex AI API** (`aiplatform.googleapis.com`) to be enabled in `PROJECT_ID`. | `gemini-3.5-flash` |
+| AGENT_MODEL | Gemini model used by the route optimization agent (`/api/agent/*`) | `gemini-3.5-flash` |
 | VERTEX_AI_LOCATION | Vertex AI location used to call `AGENT_MODEL` | `global` |
 | AGENT_MAX_TURNS | Maximum number of model turns the route optimization agent may take per request | `15` |
 
