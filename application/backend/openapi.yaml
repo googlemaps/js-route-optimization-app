@@ -65,28 +65,50 @@ paths:
 
 
   # agent
-  /api/agent/test:
-    get:
+  /api/agent/chat:
+    post:
       description:
-        Runs a fixed connectivity-test prompt through a Gemini (Vertex AI) agent equipped with the
+        Sends one chat message to a Gemini (Vertex AI) agent equipped with the
         `route-optimization-api` skill and the **Route Optimization** MCP server tools.
-        Billable solves are blocked; the agent validates its model with `VALIDATE_ONLY`.
+        Conversation state is held by the client and sent back as `history` on each turn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                history:
+                  type: array
+                  description: The `history` returned by the previous turn (omit on the first turn)
+                  items: {}
+                scenario:
+                  type: object
+                  description: The planner's current OptimizeToursRequest, attached to the message as context
       responses:
         200:
           description:
-            The agent's final response and a trace of the tool calls it made.
+            The agent's reply, the updated history, and a trace of the tool calls it made this turn.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  prompt:
+                  message:
                     type: string
-                  model:
-                    type: string
-                  response:
-                    type: string
-                    description: Final agent response (Markdown)
+                    description: Agent reply (Markdown)
+                  history:
+                    type: array
+                    items: {}
+                  scenario:
+                    type: object
+                    description: Latest OptimizeToursRequest sent to the Route Optimization MCP server this turn
+                  solution:
+                    type: object
+                    description: Latest OptimizeToursResponse returned by a solve this turn
                   toolCalls:
                     type: array
                     items:
@@ -99,6 +121,16 @@ paths:
                         isError:
                           type: boolean
                         result: {}
+        400:
+          description:
+            Invalid request body.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
         500:
           description:
             The agent failed to run.

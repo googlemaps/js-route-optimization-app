@@ -43,7 +43,10 @@ jest.mock("../services/mcp-client", () => ({
 }));
 
 import { app } from "../app";
-import { TEST_PROMPT } from "../routes/agent";
+
+const PARENT = "projects/test-project-id-does-not-exist";
+const MODEL = { vehicles: [{}], shipments: [{}] };
+const SOLUTION = { routes: [{ vehicleIndex: 0 }] };
 
 function modelTurn(functionCalls?: { id: string; name: string; args: Record<string, unknown> }[], text?: string) {
   const parts = functionCalls ? functionCalls.map((functionCall) => ({ functionCall })) : [{ text }];
@@ -54,62 +57,87 @@ function modelTurn(functionCalls?: { id: string; name: string; args: Record<stri
   };
 }
 
-describe("agent", () => {
+describe("agent chat", () => {
   beforeEach(() => {
     mockGenerateContent.mockReset();
     mockCallTool.mockReset();
     mockClose.mockReset().mockResolvedValue();
   });
 
-  test("runs the test prompt with skill and MCP tools, blocking billable solves", async () => {
-    const model = { vehicles: [{}], shipments: [{}] };
+  test("validates, then solves after confirmation on the next turn", async () => {
     mockGenerateContent
       .mockResolvedValueOnce(
         modelTurn([
           { id: "1", name: "read_skill_reference", args: { reference: "references/vehicle_fleet.md" } },
-          { id: "2", name: "optimize_tours", args: { solvingMode: "DEFAULT_SOLVE", model } },
+          { id: "2", name: "optimize_tours", args: { parent: PARENT, solvingMode: "VALIDATE_ONLY", model: MODEL } },
         ])
       )
-      .mockResolvedValueOnce(
-        modelTurn([{ id: "3", name: "optimize_tours", args: { solvingMode: "VALIDATE_ONLY", model } }])
-      )
-      .mockResolvedValueOnce(modelTurn(undefined, "Validation succeeded."));
+      .mockResolvedValueOnce(modelTurn(undefined, "Valid. Solving will incur charges, proceed?"));
     mockCallTool.mockResolvedValue({ content: [{ type: "text", text: "{}" }] });
 
-    const response = await request(app).get("/api/agent/test");
+    const first = await request(app).post("/api/agent/chat").send({ message: "Plan a test route" });
 
-    expect(response.statusCode).toBe(200);
-    expect(response.body.prompt).toBe(TEST_PROMPT);
-    expect(response.body.response).toBe("Validation succeeded.");
-    expect(response.body.toolCalls.map((call: any) => [call.name, call.isError])).toEqual([
+    expect(first.statusCode).toBe(200);
+    expect(first.body.message).toBe("Valid. Solving will incur charges, proceed?");
+    expect(first.body.toolCalls.map((call: any) => [call.name, call.isError])).toEqual([
       ["read_skill_reference", false],
-      ["optimize_tours", true],
       ["optimize_tours", false],
     ]);
-    expect(response.body.toolCalls[0].result).toContain("Vehicle");
-
-    expect(mockCallTool).toHaveBeenCalledTimes(1);
-    expect(mockCallTool.mock.calls[0][0].arguments.solvingMode).toBe("VALIDATE_ONLY");
-    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(first.body.scenario).toEqual({ model: MODEL });
+    expect(first.body.solution).toBeUndefined();
+    expect(first.body.history).toHaveLength(4);
 
     const firstRequest = mockGenerateContent.mock.calls[0][0];
-    expect(firstRequest.contents[0].parts[0].text).toBe(TEST_PROMPT);
     expect(firstRequest.config.systemInstruction).toContain('<skill name="route-optimization-api">');
-    expect(firstRequest.config.systemInstruction).toContain("projects/test-project-id-does-not-exist");
+    expect(firstRequest.config.systemInstruction).toContain(PARENT);
     expect(
       firstRequest.config.tools[0].functionDeclarations.map((declaration: any) => declaration.name)
     ).toEqual(["optimize_tours", "optimize_tours_long_running", "get_operation", "read_skill_reference"]);
 
-    const finalRequest = mockGenerateContent.mock.calls[2][0];
-    const blockedResponse = finalRequest.contents[2].parts[1].functionResponse;
-    expect(blockedResponse.id).toBe("2");
-    expect(blockedResponse.response.error).toContain("billable");
+    mockGenerateContent
+      .mockResolvedValueOnce(
+        modelTurn([{ id: "3", name: "optimize_tours", args: { parent: PARENT, solvingMode: "DEFAULT_SOLVE", model: MODEL } }])
+      )
+      .mockResolvedValueOnce(modelTurn(undefined, "Solved."));
+    mockCallTool.mockResolvedValue({ structuredContent: SOLUTION, content: [] });
+
+    const second = await request(app)
+      .post("/api/agent/chat")
+      .send({ message: "Yes, proceed", history: first.body.history });
+
+    expect(second.statusCode).toBe(200);
+    expect(second.body.message).toBe("Solved.");
+    expect(second.body.scenario).toEqual({ model: MODEL });
+    expect(second.body.solution).toEqual(SOLUTION);
+    expect(second.body.history).toHaveLength(8);
+    expect(mockGenerateContent.mock.calls[2][0].contents.slice(0, 4)).toEqual(first.body.history);
+    expect(mockClose).toHaveBeenCalledTimes(2);
+  });
+
+  test("attaches the planner scenario to the user message", async () => {
+    mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "It has 1 vehicle."));
+
+    const response = await request(app)
+      .post("/api/agent/chat")
+      .send({ message: "Describe my scenario", scenario: { model: MODEL } });
+
+    expect(response.statusCode).toBe(200);
+    const userText = mockGenerateContent.mock.calls[0][0].contents[0].parts[0].text;
+    expect(userText).toContain("Describe my scenario");
+    expect(userText).toContain(JSON.stringify({ model: MODEL }));
+  });
+
+  test("responds bad request to a missing message", async () => {
+    const response = await request(app).post("/api/agent/chat").send({});
+
+    expect(response.statusCode).toBe(400);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
   test("responds with an error when the model call fails", async () => {
     mockGenerateContent.mockRejectedValue(new Error("model unavailable"));
 
-    const response = await request(app).get("/api/agent/test");
+    const response = await request(app).post("/api/agent/chat").send({ message: "Hi" });
 
     expect(response.statusCode).toBe(500);
     expect(response.body.error).toBe("model unavailable");

@@ -32,10 +32,6 @@ const DEFAULT_LOCATION = "global";
 const DEFAULT_MAX_TURNS = 15;
 
 const READ_SKILL_REFERENCE_TOOL = "read_skill_reference";
-const BILLABLE_SOLVE_BLOCKED_MESSAGE =
-  "Blocked by the application: billable solves (optimize_tours with a solvingMode other than " +
-  "VALIDATE_ONLY, or optimize_tours_long_running) require explicit user billing confirmation, " +
-  "which is not available in this session. Use solvingMode VALIDATE_ONLY instead.";
 
 type McpTool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type McpCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
@@ -47,10 +43,12 @@ export interface AgentToolCall {
   result: unknown;
 }
 
-export interface AgentResult {
-  model: string;
-  response: string;
+export interface AgentChatResult {
+  message: string;
+  history: Content[];
   toolCalls: AgentToolCall[];
+  scenario?: Record<string, unknown>;
+  solution?: unknown;
 }
 
 let genAI: GoogleGenAI | undefined;
@@ -93,7 +91,7 @@ function toFunctionDeclaration(tool: McpTool): FunctionDeclaration {
 }
 
 function buildSystemInstruction(skill: Skill, projectId: string, mcpToolNames: string[]): string {
-  return `You are a route optimization assistant embedded in the Fleet Routing App backend.
+  return `You are a route optimization assistant embedded in the Fleet Routing App.
 
 The following agent skill is active. Follow its instructions.
 
@@ -109,8 +107,8 @@ Environment:
 - The Google Maps Route Optimization MCP server (\`routeoptimization\`) IS installed. Its tools are available to you as functions: ${mcpToolNames.join(", ")}.
 - The Google Maps Experience Agent Tools MCP server (\`resolve_names\`) is NOT installed. Use latitude/longitude coordinates for locations.
 - The GCP project ID (the \`x-goog-user-project\` configured for the Route Optimization MCP server) is \`${projectId}\`. Use \`parent: "projects/${projectId}"\`.
-- You have no file system access. Instead of saving the OptimizeToursRequest to a file, include the final request JSON in your response.
-- This is a single, non-interactive request: you cannot wait for the user to reply. The user has NOT confirmed billing, so do not run billable solves. Validate with \`solvingMode: "VALIDATE_ONLY"\`, then finish with the billing warning and confirmation question required by the skill.
+- You have no file system access. Instead of saving the OptimizeToursRequest to a file, the app captures the requests you send to \`optimize_tours\` and shows them to the user.
+- The user may attach the scenario currently open in the app's planner as an OptimizeToursRequest JSON.
 - Respond in Markdown.`;
 }
 
@@ -131,13 +129,6 @@ function summarizeMcpResult(result: McpCallToolResult): { isError: boolean; outp
   }
 }
 
-function isBillableSolve(name: string, args: Record<string, unknown>): boolean {
-  if (name === "optimize_tours_long_running") {
-    return true;
-  }
-  return name === "optimize_tours" && args.solvingMode !== "VALIDATE_ONLY";
-}
-
 async function executeFunctionCall(
   call: FunctionCall,
   mcpClient: Client,
@@ -156,10 +147,6 @@ async function executeFunctionCall(
       return { name, args, isError: true, result: `Unknown tool: ${name}` };
     }
 
-    if (isBillableSolve(name, args)) {
-      return { name, args, isError: true, result: BILLABLE_SOLVE_BLOCKED_MESSAGE };
-    }
-
     const { isError, output } = summarizeMcpResult(await mcpClient.callTool({ name, arguments: args }));
     return { name, args, isError, result: output };
   } catch (err) {
@@ -167,11 +154,47 @@ async function executeFunctionCall(
   }
 }
 
+function extractArtifacts(toolCalls: AgentToolCall[]): Pick<AgentChatResult, "scenario" | "solution"> {
+  let scenario: Record<string, unknown> | undefined;
+  let solution: unknown;
+
+  for (const call of toolCalls) {
+    if (call.name === "optimize_tours" || call.name === "optimize_tours_long_running") {
+      scenario = { ...call.args };
+      delete scenario.parent;
+      delete scenario.solvingMode;
+    }
+    if (call.isError) {
+      continue;
+    }
+    if (call.name === "optimize_tours" && call.args.solvingMode !== "VALIDATE_ONLY") {
+      solution = call.result;
+    }
+    const operation = call.result as { done?: boolean; response?: unknown } | undefined;
+    if (call.name === "get_operation" && operation?.done && operation.response) {
+      solution = operation.response;
+    }
+  }
+
+  return { scenario, solution };
+}
+
+function buildUserMessage(message: string, scenario?: unknown): string {
+  if (!scenario) {
+    return message;
+  }
+  return `${message}\n\nCurrent planner scenario (OptimizeToursRequest):\n\`\`\`json\n${JSON.stringify(scenario)}\n\`\`\``;
+}
+
 /**
- * Runs a prompt through a Gemini agent equipped with the route-optimization-api skill
- * and the Route Optimization MCP server tools.
+ * Runs one chat turn through a Gemini agent equipped with the route-optimization-api skill
+ * and the Route Optimization MCP server tools. `history` is the value returned by the previous turn.
  */
-export async function runRouteOptimizationAgent(prompt: string): Promise<AgentResult> {
+export async function chatWithRouteOptimizationAgent(
+  message: string,
+  history: Content[] = [],
+  scenario?: unknown
+): Promise<AgentChatResult> {
   const projectId = process.env.PROJECT_ID?.trim();
   if (!projectId) {
     throw new Error("Missing required environment variable: PROJECT_ID");
@@ -185,7 +208,6 @@ export async function runRouteOptimizationAgent(prompt: string): Promise<AgentRe
   try {
     const mcpTools = await listAllMcpTools(mcpClient);
     const mcpToolNames = new Set(mcpTools.map((tool) => tool.name));
-    log.logger.debug({ mcpTools: [...mcpToolNames] }, "Route Optimization MCP tools");
 
     const functionDeclarations: FunctionDeclaration[] = [
       ...mcpTools.map(toFunctionDeclaration),
@@ -210,7 +232,10 @@ export async function runRouteOptimizationAgent(prompt: string): Promise<AgentRe
       systemInstruction: buildSystemInstruction(skill, projectId, [...mcpToolNames]),
       tools: [{ functionDeclarations }],
     };
-    const contents: Content[] = [{ role: "user", parts: [{ text: prompt }] }];
+    const contents: Content[] = [
+      ...history,
+      { role: "user", parts: [{ text: buildUserMessage(message, scenario) }] },
+    ];
     const toolCalls: AgentToolCall[] = [];
 
     for (let turn = 0, maxTurns = getMaxTurns(); turn < maxTurns; turn++) {
@@ -227,7 +252,12 @@ export async function runRouteOptimizationAgent(prompt: string): Promise<AgentRe
 
       const functionCalls = response.functionCalls ?? [];
       if (!functionCalls.length) {
-        return { model, response: response.text ?? "", toolCalls };
+        return {
+          message: response.text ?? "",
+          history: contents,
+          toolCalls,
+          ...extractArtifacts(toolCalls),
+        };
       }
 
       const responseParts: Part[] = [];

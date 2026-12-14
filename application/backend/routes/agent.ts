@@ -18,20 +18,26 @@ import express, { Response, Request } from "express";
 export const router = express.Router();
 
 import { log } from "../logging";
-import { runRouteOptimizationAgent } from "../services/agent";
+import { chatWithRouteOptimizationAgent } from "../services/agent";
 
-export const TEST_PROMPT =
-  "Please use the route-optimization-api skill to run a test optimization using the " +
-  "routeoptimization MCP server (optimize_tours tool) for a 1-vehicle fleet with 1 pickup " +
-  "and delivery in San Francisco. This is a connectivity test to verify the setup.";
+router.post("/chat", async (req: Request, res: Response) => {
+  const { message, history, scenario } = req.body ?? {};
 
-/**
- * Runs the agent connectivity test prompt and returns the agent's response
- */
-router.get("/test", async (req: Request, res: Response) => {
+  if (typeof message !== "string" || !message.trim()) {
+    res.status(400).send({ error: "Missing required field: message" });
+    return;
+  }
+  if (history !== undefined && !Array.isArray(history)) {
+    res.status(400).send({ error: "history must be an array" });
+    return;
+  }
+  if (scenario !== undefined && (scenario === null || typeof scenario !== "object")) {
+    res.status(400).send({ error: "scenario must be an object" });
+    return;
+  }
+
   try {
-    const result = await runRouteOptimizationAgent(TEST_PROMPT);
-    res.status(200).send({ prompt: TEST_PROMPT, ...result });
+    res.status(200).send(await chatWithRouteOptimizationAgent(message, history, scenario));
   } catch (error) {
     log.logger.error(error);
     res.status(500).send({ error: error instanceof Error ? error.message : String(error) });
