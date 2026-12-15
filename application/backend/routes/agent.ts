@@ -18,17 +18,28 @@ import express, { Response, Request } from "express";
 export const router = express.Router();
 
 import { log } from "../logging";
-import { chatWithRouteOptimizationAgent } from "../services/agent";
+import { chatWithRouteOptimizationAgent, countUserMessages, getAgentLimits } from "../services/agent";
 
 router.post("/chat", async (req: Request, res: Response) => {
   const { message, history, scenario } = req.body ?? {};
+  const { maxMessageLength, maxConversationMessages } = getAgentLimits();
 
   if (typeof message !== "string" || !message.trim()) {
     res.status(400).send({ error: "Missing required field: message" });
     return;
   }
+  if (message.length > maxMessageLength) {
+    res.status(400).send({ error: `Message is too long (maximum ${maxMessageLength} characters)` });
+    return;
+  }
   if (history !== undefined && !Array.isArray(history)) {
     res.status(400).send({ error: "history must be an array" });
+    return;
+  }
+  if (history && countUserMessages(history) >= maxConversationMessages) {
+    res.status(400).send({
+      error: `This conversation reached the limit of ${maxConversationMessages} messages. Start a new chat.`,
+    });
     return;
   }
   if (scenario !== undefined && (scenario === null || typeof scenario !== "object")) {

@@ -200,6 +200,9 @@ Populate `application/.env` file with the details of your Google Cloud project a
 | AGENT_MODEL | Gemini model used by the route optimization agent (`/api/agent/*`) | `gemini-3.5-flash` |
 | VERTEX_AI_LOCATION | Vertex AI location used to call `AGENT_MODEL` | `global` |
 | AGENT_MAX_TURNS | Maximum number of model turns the route optimization agent may take per request | `15` |
+| AGENT_MAX_MESSAGE_LENGTH | Maximum length, in characters, of a chat message sent to the route optimization agent | `4000` |
+| AGENT_MAX_CONVERSATION_MESSAGES | Maximum number of user messages in one agent conversation before a new chat must be started | `50` |
+| AGENT_MAX_OUTPUT_TOKENS | Maximum output tokens (including thinking) per Gemini call made by the route optimization agent | `16384` |
 
 Template:
 

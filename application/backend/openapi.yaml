@@ -81,9 +81,12 @@ paths:
               properties:
                 message:
                   type: string
+                  description: Limited to `AGENT_MAX_MESSAGE_LENGTH` characters
                 history:
                   type: array
-                  description: The `history` returned by the previous turn (omit on the first turn)
+                  description: >-
+                    The `history` returned by the previous turn (omit on the first turn).
+                    Limited to `AGENT_MAX_CONVERSATION_MESSAGES` user messages.
                   items: {}
                 scenario:
                   type: object
@@ -123,7 +126,7 @@ paths:
                         result: {}
         400:
           description:
-            Invalid request body.
+            Invalid request body, message too long, or conversation message limit reached.
           content:
             application/json:
               schema:

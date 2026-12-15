@@ -90,6 +90,8 @@ describe("agent chat", () => {
     const firstRequest = mockGenerateContent.mock.calls[0][0];
     expect(firstRequest.config.systemInstruction).toContain('<skill name="route-optimization-api">');
     expect(firstRequest.config.systemInstruction).toContain(PARENT);
+    expect(firstRequest.config.systemInstruction).toContain("I can only help with route optimization");
+    expect(firstRequest.config.maxOutputTokens).toBe(16384);
     expect(
       firstRequest.config.tools[0].functionDeclarations.map((declaration: any) => declaration.name)
     ).toEqual(["optimize_tours", "optimize_tours_long_running", "get_operation", "read_skill_reference"]);
@@ -132,6 +134,49 @@ describe("agent chat", () => {
 
     expect(response.statusCode).toBe(400);
     expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("responds bad request to a message that is too long", async () => {
+    const response = await request(app).post("/api/agent/chat").send({ message: "a".repeat(4001) });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.body.error).toContain("4000 characters");
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("responds bad request once the conversation reaches the message limit", async () => {
+    process.env.AGENT_MAX_CONVERSATION_MESSAGES = "2";
+    try {
+      const history = [
+        { role: "user", parts: [{ text: "Plan a route" }] },
+        { role: "model", parts: [{ functionCall: { name: "optimize_tours", args: {} } }] },
+        { role: "user", parts: [{ functionResponse: { name: "optimize_tours", response: {} } }] },
+        { role: "model", parts: [{ text: "Valid." }] },
+      ];
+
+      mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "Hello."));
+      const allowed = await request(app).post("/api/agent/chat").send({ message: "Hi", history });
+      expect(allowed.statusCode).toBe(200);
+
+      history.push({ role: "user", parts: [{ text: "Solve it" }] }, { role: "model", parts: [{ text: "Done." }] });
+      const rejected = await request(app).post("/api/agent/chat").send({ message: "Hi", history });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.body.error).toContain("Start a new chat");
+    } finally {
+      delete process.env.AGENT_MAX_CONVERSATION_MESSAGES;
+    }
+  });
+
+  test("responds with an error when the model hits the output token limit", async () => {
+    mockGenerateContent.mockResolvedValue({
+      candidates: [{ finishReason: "MAX_TOKENS", content: { role: "model", parts: [{ text: "Partial" }] } }],
+      text: "Partial",
+    });
+
+    const response = await request(app).post("/api/agent/chat").send({ message: "Hi" });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body.error).toContain("output token limit");
   });
 
   test("responds with an error when the model call fails", async () => {
