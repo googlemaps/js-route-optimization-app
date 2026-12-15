@@ -16,11 +16,64 @@ main {
 }
 
 .chat-pane {
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
 }
 
-.chat-placeholder {
-  padding: 1.5rem;
+.messages {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column-reverse;
+  padding: 1rem;
+}
+
+.empty {
+  color: #5f6368;
+}
+
+.message {
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+
+  &.user {
+    margin-left: 20%;
+    background: #e8f0fe;
+    white-space: pre-wrap;
+  }
+
+  &.agent {
+    margin-right: 10%;
+    background: #f1f3f4;
+
+    ::ng-deep pre {
+      overflow: auto;
+    }
+  }
+
+  &.error {
+    background: #fce8e6;
+    color: #c5221f;
+  }
+}
+
+.composer {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem 0;
+
+  .input {
+    flex: 1;
+  }
+
+  .actions {
+    display: flex;
+    flex-direction: column;
+    padding-top: 0.5rem;
+  }
 }
 
 .map-pane {

@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+export * from './agent-chat.service';
 export * from './csv-vehicle-layer.service';
 export * from './depot-layer.service';
 export * from './dispatcher-client';

@@ -24,10 +24,12 @@ import {
   ViewChild,
 } from '@angular/core';
 import { select, Store } from '@ngrx/store';
-import { take } from 'rxjs/operators';
+import { marked } from 'marked';
+import { map, take } from 'rxjs/operators';
 import Split from 'split.js';
 import { State } from 'src/app/reducers';
 import { selectMapOptions } from '../../selectors/config.selectors';
+import { AgentChatService } from '../../services/agent-chat.service';
 import { MapService } from '../../services/map.service';
 
 @Component({
@@ -42,9 +44,35 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   @ViewChild('mapPane', { static: true }) private mapPane!: ElementRef<HTMLElement>;
 
   readonly options$ = this.store.pipe(select(selectMapOptions), take(1));
+  readonly messages$ = this.chat.messages$.pipe(
+    map((messages) =>
+      messages.map((message) => ({
+        ...message,
+        html: message.role === 'agent' ? (marked.parse(message.text) as string) : null,
+      }))
+    )
+  );
+  readonly loading$ = this.chat.loading$;
+  draft = '';
   private split?: Split.Instance;
 
-  constructor(private store: Store<State>, private zone: NgZone) {}
+  constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
+
+  send(): void {
+    this.chat.send(this.draft);
+    this.draft = '';
+  }
+
+  onEnter(event: Event): void {
+    if (!(event as KeyboardEvent).shiftKey) {
+      event.preventDefault();
+      this.send();
+    }
+  }
+
+  reset(): void {
+    this.chat.reset();
+  }
 
   ngAfterViewInit(): void {
     this.zone.runOutsideAngular(() => {

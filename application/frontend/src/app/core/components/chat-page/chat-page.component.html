@@ -1,9 +1,35 @@
 <main>
   <div #chatPane class="chat-pane">
-    <div class="chat-placeholder">
-      <h1>Chat</h1>
-      <p>Chat is not available yet.</p>
+    <div class="messages">
+      <div>
+        <div *ngFor="let message of messages$ | async" class="message" [ngClass]="message.role">
+          <div *ngIf="message.html; else plainText" [innerHTML]="message.html"></div>
+          <ng-template #plainText>{{ message.text }}</ng-template>
+        </div>
+      </div>
     </div>
+    <mat-progress-bar *ngIf="loading$ | async" mode="indeterminate"></mat-progress-bar>
+    <form class="composer" (ngSubmit)="send()">
+      <mat-form-field appearance="outline" class="input">
+        <textarea
+          matInput
+          name="draft"
+          rows="2"
+          placeholder="Message"
+          [(ngModel)]="draft"
+          (keydown.enter)="onEnter($event)"></textarea>
+      </mat-form-field>
+      <div class="actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="(loading$ | async) || !draft.trim()">
+          Send
+        </button>
+        <button mat-button type="button" (click)="reset()">New chat</button>
+      </div>
+    </form>
   </div>
   <div #mapPane class="map-pane">
     <app-map-wrapper mapId="chat-map-container" [options]="options$ | async"></app-map-wrapper>

@@ -15,12 +15,16 @@ limitations under the License.
 */
 
 import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { FormsModule } from '@angular/forms';
 import { Actions } from '@ngrx/effects';
 import { provideMockActions } from '@ngrx/effects/testing';
 import { By } from '@angular/platform-browser';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { EMPTY, Observable } from 'rxjs';
+import { MaterialModule } from 'src/app/material';
 import { ChatPageComponent } from '../../components/chat-page/chat-page.component';
 import { Page, WorkspaceMode } from '../../models';
 import { selectMapOptions } from '../../selectors/config.selectors';
@@ -76,6 +80,7 @@ describe('AppComponent', () => {
     spyOn(MapService.prototype, 'initViewDefault').and.returnValue(EMPTY);
 
     await TestBed.configureTestingModule({
+      imports: [FormsModule, HttpClientTestingModule, MaterialModule, NoopAnimationsModule],
       declarations: [
         MockBodyComponent,
         MockSharedDefsComponent,
@@ -177,9 +182,7 @@ describe('AppComponent', () => {
 
     expect(topBar.workspaceMode).toBe('chat');
     expect(getComputedStyle(planner).display).toBe('none');
-    expect(fixture.debugElement.query(By.css('app-chat-page h1')).nativeElement.textContent).toBe(
-      'Chat'
-    );
+    expect(fixture.debugElement.query(By.css('app-chat-page form.composer'))).toBeTruthy();
     expect(fixture.debugElement.query(By.directive(MockBodyComponent)).componentInstance).toBe(
       body
     );
