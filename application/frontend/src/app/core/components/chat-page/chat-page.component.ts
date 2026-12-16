@@ -60,7 +60,7 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
 
   send(): void {
-    void this.chat.send(this.draft);
+    this.chat.send(this.draft);
     this.draft = '';
   }
 

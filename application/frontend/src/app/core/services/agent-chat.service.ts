@@ -67,32 +67,38 @@ export function agentStepLabel({ name, solvingMode, reference }: ToolStartEvent)
   }
 }
 
+function parseServerSentEvent(block: string): { event: string; data: string } {
+  let event = 'message';
+  const dataLines: string[] = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) {
+      event = line.slice('event:'.length).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice('data:'.length).trim());
+    }
+  }
+  return { event, data: dataLines.join('\n') };
+}
+
 async function readServerSentEvents(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: string, data: string) => void
 ): Promise<void> {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
-  for (;;) {
+  while (true) {
     const { done, value } = await reader.read();
     if (done) {
       return;
     }
     buffer += value;
-    let boundary: number;
-    while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      let event = 'message';
-      const data: string[] = [];
-      for (const line of block.split('\n')) {
-        if (line.startsWith('event:')) {
-          event = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          data.push(line.slice(5).trimStart());
-        }
-      }
-      onEvent(event, data.join('\n'));
+
+    // Events are separated by a blank line; the last part may be an incomplete event
+    const blocks = buffer.split('\n\n');
+    buffer = blocks.pop();
+    for (const block of blocks) {
+      const { event, data } = parseServerSentEvent(block);
+      onEvent(event, data);
     }
   }
 }
@@ -137,8 +143,12 @@ export class AgentChatService {
 
       let finished = false;
       await readServerSentEvents(response.body, (event, data) => {
-        if (!controller.signal.aborted) {
-          finished = this.handleEvent(event, JSON.parse(data)) || finished;
+        if (controller.signal.aborted) {
+          return;
+        }
+        this.handleEvent(event, JSON.parse(data));
+        if (event === 'done') {
+          finished = true;
         }
       });
       if (!finished && !controller.signal.aborted) {
@@ -168,42 +178,32 @@ export class AgentChatService {
     this.messagesSubject.next([]);
   }
 
-  /** Returns true when the event ends the turn. */
-  private handleEvent(event: string, data: unknown): boolean {
-    switch (event) {
-      case 'tool_start': {
-        const start = data as ToolStartEvent;
-        const step: AgentChatStep = {
-          id: start.id,
-          label: agentStepLabel(start),
-          status: 'running',
-        };
-        this.updateAgentMessage((message) => ({ ...message, steps: [...message.steps, step] }));
-        return false;
-      }
-      case 'tool_end': {
-        const end = data as ToolEndEvent;
-        this.updateAgentMessage((message) => ({
-          ...message,
-          steps: message.steps.map((step) =>
-            step.id === end.id
-              ? { ...step, status: end.isError ? 'error' : 'done', error: end.error }
-              : step
-          ),
-        }));
-        return false;
-      }
-      case 'done': {
-        const done = data as DoneEvent;
-        this.history = done.history;
-        this.updateAgentMessage((message) => ({ ...message, text: done.message }));
-        this.finishAgentMessage();
-        return true;
-      }
-      case 'error':
-        throw new Error((data as { error?: string })?.error || 'The agent failed.');
-      default:
-        return false;
+  private handleEvent(event: string, data: unknown): void {
+    if (event === 'tool_start') {
+      const start = data as ToolStartEvent;
+      const step: AgentChatStep = {
+        id: start.id,
+        label: agentStepLabel(start),
+        status: 'running',
+      };
+      this.updateAgentMessage((message) => ({ ...message, steps: [...message.steps, step] }));
+    } else if (event === 'tool_end') {
+      const end = data as ToolEndEvent;
+      const status = end.isError ? 'error' : 'done';
+      this.updateAgentMessage((message) => ({
+        ...message,
+        steps: message.steps.map((step) =>
+          step.id === end.id ? { ...step, status, error: end.error } : step
+        ),
+      }));
+    } else if (event === 'done') {
+      const done = data as DoneEvent;
+      this.history = done.history;
+      this.updateAgentMessage((message) => ({ ...message, text: done.message }));
+      this.finishAgentMessage();
+    } else if (event === 'error') {
+      const error = (data as { error?: string }).error;
+      throw new Error(error || 'The agent failed.');
     }
   }
 
