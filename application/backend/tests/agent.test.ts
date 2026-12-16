@@ -43,6 +43,7 @@ jest.mock("../services/mcp-client", () => ({
 }));
 
 import { app } from "../app";
+import { chatWithRouteOptimizationAgent } from "../services/agent";
 
 const PARENT = "projects/test-project-id-does-not-exist";
 const MODEL = { vehicles: [{}], shipments: [{}] };
@@ -57,6 +58,22 @@ function modelTurn(functionCalls?: { id: string; name: string; args: Record<stri
   };
 }
 
+function parseEvents(text: string): { event: string; data: any }[] {
+  return text
+    .split("\n\n")
+    .filter(Boolean)
+    .map((block) => {
+      const lines = block.split("\n");
+      const event = lines.find((line) => line.startsWith("event: "))?.slice(7) ?? "";
+      const data = lines.find((line) => line.startsWith("data: "))?.slice(6) ?? "null";
+      return { event, data: JSON.parse(data) };
+    });
+}
+
+function chat(body: object) {
+  return request(app).post("/api/agent/chat").send(body);
+}
+
 describe("agent chat", () => {
   beforeEach(() => {
     mockGenerateContent.mockReset();
@@ -64,7 +81,7 @@ describe("agent chat", () => {
     mockClose.mockReset().mockResolvedValue();
   });
 
-  test("validates, then solves after confirmation on the next turn", async () => {
+  test("streams tool progress, then solves after confirmation on the next turn", async () => {
     mockGenerateContent
       .mockResolvedValueOnce(
         modelTurn([
@@ -75,17 +92,25 @@ describe("agent chat", () => {
       .mockResolvedValueOnce(modelTurn(undefined, "Valid. Solving will incur charges, proceed?"));
     mockCallTool.mockResolvedValue({ content: [{ type: "text", text: "{}" }] });
 
-    const first = await request(app).post("/api/agent/chat").send({ message: "Plan a test route" });
+    const first = await chat({ message: "Plan a test route" });
 
     expect(first.statusCode).toBe(200);
-    expect(first.body.message).toBe("Valid. Solving will incur charges, proceed?");
-    expect(first.body.toolCalls.map((call: any) => [call.name, call.isError])).toEqual([
-      ["read_skill_reference", false],
-      ["optimize_tours", false],
+    expect(first.headers["content-type"]).toContain("text/event-stream");
+    const firstEvents = parseEvents(first.text);
+    expect(firstEvents.slice(0, 4)).toEqual([
+      {
+        event: "tool_start",
+        data: { id: "1", name: "read_skill_reference", reference: "references/vehicle_fleet.md" },
+      },
+      { event: "tool_end", data: { id: "1", name: "read_skill_reference", isError: false } },
+      { event: "tool_start", data: { id: "2", name: "optimize_tours", solvingMode: "VALIDATE_ONLY" } },
+      { event: "tool_end", data: { id: "2", name: "optimize_tours", isError: false } },
     ]);
-    expect(first.body.scenario).toEqual({ model: MODEL });
-    expect(first.body.solution).toBeUndefined();
-    expect(first.body.history).toHaveLength(4);
+    const firstDone = firstEvents[4];
+    expect(firstDone.event).toBe("done");
+    expect(Object.keys(firstDone.data)).toEqual(["message", "history"]);
+    expect(firstDone.data.message).toBe("Valid. Solving will incur charges, proceed?");
+    expect(firstDone.data.history).toHaveLength(4);
 
     const firstRequest = mockGenerateContent.mock.calls[0][0];
     expect(firstRequest.config.systemInstruction).toContain('<skill name="route-optimization-api">');
@@ -103,25 +128,36 @@ describe("agent chat", () => {
       .mockResolvedValueOnce(modelTurn(undefined, "Solved."));
     mockCallTool.mockResolvedValue({ structuredContent: SOLUTION, content: [] });
 
-    const second = await request(app)
-      .post("/api/agent/chat")
-      .send({ message: "Yes, proceed", history: first.body.history });
+    const second = await chat({ message: "Yes, proceed", history: firstDone.data.history });
 
-    expect(second.statusCode).toBe(200);
-    expect(second.body.message).toBe("Solved.");
-    expect(second.body.scenario).toEqual({ model: MODEL });
-    expect(second.body.solution).toEqual(SOLUTION);
-    expect(second.body.history).toHaveLength(8);
-    expect(mockGenerateContent.mock.calls[2][0].contents.slice(0, 4)).toEqual(first.body.history);
+    const secondEvents = parseEvents(second.text);
+    expect(secondEvents.map(({ event }) => event)).toEqual(["tool_start", "tool_end", "done"]);
+    expect(secondEvents[0].data.solvingMode).toBe("DEFAULT_SOLVE");
+    expect(secondEvents[2].data.message).toBe("Solved.");
+    expect(secondEvents[2].data.history).toHaveLength(8);
+    expect(mockGenerateContent.mock.calls[2][0].contents.slice(0, 4)).toEqual(firstDone.data.history);
     expect(mockClose).toHaveBeenCalledTimes(2);
+  });
+
+  test("reports failed tool calls in the tool_end event", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "optimize_tours", args: { model: MODEL } }]))
+      .mockResolvedValueOnce(modelTurn(undefined, "The request is invalid."));
+    mockCallTool.mockResolvedValue({ isError: true, content: [{ type: "text", text: "Missing parent" }] });
+
+    const events = parseEvents((await chat({ message: "Solve" })).text);
+
+    expect(events[1]).toEqual({
+      event: "tool_end",
+      data: { id: "1", name: "optimize_tours", isError: true, error: "Missing parent" },
+    });
+    expect(events[2].event).toBe("done");
   });
 
   test("attaches the planner scenario to the user message", async () => {
     mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "It has 1 vehicle."));
 
-    const response = await request(app)
-      .post("/api/agent/chat")
-      .send({ message: "Describe my scenario", scenario: { model: MODEL } });
+    const response = await chat({ message: "Describe my scenario", scenario: { model: MODEL } });
 
     expect(response.statusCode).toBe(200);
     const userText = mockGenerateContent.mock.calls[0][0].contents[0].parts[0].text;
@@ -130,14 +166,15 @@ describe("agent chat", () => {
   });
 
   test("responds bad request to a missing message", async () => {
-    const response = await request(app).post("/api/agent/chat").send({});
+    const response = await chat({});
 
     expect(response.statusCode).toBe(400);
+    expect(response.body.error).toBe("Missing required field: message");
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
   test("responds bad request to a message that is too long", async () => {
-    const response = await request(app).post("/api/agent/chat").send({ message: "a".repeat(4001) });
+    const response = await chat({ message: "a".repeat(4001) });
 
     expect(response.statusCode).toBe(400);
     expect(response.body.error).toContain("4000 characters");
@@ -155,11 +192,11 @@ describe("agent chat", () => {
       ];
 
       mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "Hello."));
-      const allowed = await request(app).post("/api/agent/chat").send({ message: "Hi", history });
+      const allowed = await chat({ message: "Hi", history });
       expect(allowed.statusCode).toBe(200);
 
       history.push({ role: "user", parts: [{ text: "Solve it" }] }, { role: "model", parts: [{ text: "Done." }] });
-      const rejected = await request(app).post("/api/agent/chat").send({ message: "Hi", history });
+      const rejected = await chat({ message: "Hi", history });
       expect(rejected.statusCode).toBe(400);
       expect(rejected.body.error).toContain("Start a new chat");
     } finally {
@@ -167,25 +204,49 @@ describe("agent chat", () => {
     }
   });
 
-  test("responds with an error when the model hits the output token limit", async () => {
+  test("streams an error event when the model hits the output token limit", async () => {
     mockGenerateContent.mockResolvedValue({
       candidates: [{ finishReason: "MAX_TOKENS", content: { role: "model", parts: [{ text: "Partial" }] } }],
       text: "Partial",
     });
 
-    const response = await request(app).post("/api/agent/chat").send({ message: "Hi" });
+    const events = parseEvents((await chat({ message: "Hi" })).text);
 
-    expect(response.statusCode).toBe(500);
-    expect(response.body.error).toContain("output token limit");
+    expect(events).toHaveLength(1);
+    expect(events[0].event).toBe("error");
+    expect(events[0].data.error).toContain("output token limit");
   });
 
-  test("responds with an error when the model call fails", async () => {
+  test("streams an error event when the model call fails", async () => {
     mockGenerateContent.mockRejectedValue(new Error("model unavailable"));
 
-    const response = await request(app).post("/api/agent/chat").send({ message: "Hi" });
+    const response = await chat({ message: "Hi" });
 
-    expect(response.statusCode).toBe(500);
-    expect(response.body.error).toBe("model unavailable");
+    expect(response.statusCode).toBe(200);
+    expect(parseEvents(response.text)).toEqual([{ event: "error", data: { error: "model unavailable" } }]);
+    expect(mockClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("stops before further tool and model calls once aborted", async () => {
+    const controller = new AbortController();
+    mockGenerateContent.mockResolvedValueOnce(
+      modelTurn([
+        { id: "1", name: "optimize_tours", args: { solvingMode: "VALIDATE_ONLY" } },
+        { id: "2", name: "optimize_tours", args: { solvingMode: "DEFAULT_SOLVE" } },
+      ])
+    );
+    mockCallTool.mockImplementation(async () => {
+      controller.abort();
+      return { content: [{ type: "text", text: "{}" }] };
+    });
+
+    await expect(
+      chatWithRouteOptimizationAgent("Solve", [], undefined, { signal: controller.signal })
+    ).rejects.toThrow();
+
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    expect(mockGenerateContent.mock.calls[0][0].config.abortSignal).toBe(controller.signal);
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 });

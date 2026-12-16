@@ -48,7 +48,8 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     map((messages) =>
       messages.map((message) => ({
         ...message,
-        html: message.role === 'agent' ? (marked.parse(message.text) as string) : null,
+        html:
+          message.role === 'agent' && message.text ? (marked.parse(message.text) as string) : null,
       }))
     )
   );
@@ -59,7 +60,7 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
 
   send(): void {
-    this.chat.send(this.draft);
+    void this.chat.send(this.draft);
     this.draft = '';
   }
 

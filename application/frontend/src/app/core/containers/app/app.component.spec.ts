@@ -15,7 +15,6 @@ limitations under the License.
 */
 
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { Actions } from '@ngrx/effects';
@@ -80,7 +79,7 @@ describe('AppComponent', () => {
     spyOn(MapService.prototype, 'initViewDefault').and.returnValue(EMPTY);
 
     await TestBed.configureTestingModule({
-      imports: [FormsModule, HttpClientTestingModule, MaterialModule, NoopAnimationsModule],
+      imports: [FormsModule, MaterialModule, NoopAnimationsModule],
       declarations: [
         MockBodyComponent,
         MockSharedDefsComponent,

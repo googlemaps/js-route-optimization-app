@@ -14,22 +14,87 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Store, select } from '@ngrx/store';
-import { BehaviorSubject, Subscription } from 'rxjs';
-import { finalize, first, mergeMap } from 'rxjs/operators';
+import { BehaviorSubject, firstValueFrom } from 'rxjs';
 import * as fromRoot from 'src/app/reducers';
 import { selectBackendApiRoot } from '../selectors/config.selectors';
+
+export interface AgentChatStep {
+  id: string;
+  label: string;
+  status: 'running' | 'done' | 'error';
+  error?: string;
+}
 
 export interface AgentChatMessage {
   role: 'user' | 'agent' | 'error';
   text: string;
+  steps?: AgentChatStep[];
+  pending?: boolean;
 }
 
-interface AgentChatResponse {
+interface ToolStartEvent {
+  id: string;
+  name: string;
+  solvingMode?: string;
+  reference?: string;
+}
+
+interface ToolEndEvent {
+  id: string;
+  isError: boolean;
+  error?: string;
+}
+
+interface DoneEvent {
   message: string;
   history: unknown[];
+}
+
+export function agentStepLabel({ name, solvingMode, reference }: ToolStartEvent): string {
+  switch (name) {
+    case 'optimize_tours':
+      return solvingMode === 'VALIDATE_ONLY' ? 'Validate request' : 'Solve (billable)';
+    case 'optimize_tours_long_running':
+      return 'Start long-running solve (billable)';
+    case 'get_operation':
+      return 'Check solve status';
+    case 'read_skill_reference':
+      return `Read reference: ${reference?.split('/').pop() ?? ''}`;
+    default:
+      return `Run ${name}`;
+  }
+}
+
+async function readServerSentEvents(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: string, data: string) => void
+): Promise<void> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return;
+    }
+    buffer += value;
+    let boundary: number;
+    while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      let event = 'message';
+      const data: string[] = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) {
+          event = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          data.push(line.slice(5).trimStart());
+        }
+      }
+      onEvent(event, data.join('\n'));
+    }
+  }
 }
 
 @Injectable({
@@ -39,14 +104,14 @@ export class AgentChatService {
   private readonly messagesSubject = new BehaviorSubject<AgentChatMessage[]>([]);
   private readonly loadingSubject = new BehaviorSubject<boolean>(false);
   private history: unknown[] = [];
-  private request?: Subscription;
+  private controller?: AbortController;
 
   readonly messages$ = this.messagesSubject.asObservable();
   readonly loading$ = this.loadingSubject.asObservable();
 
-  constructor(private store: Store<fromRoot.State>, private http: HttpClient) {}
+  constructor(private store: Store<fromRoot.State>) {}
 
-  send(message: string): void {
+  async send(message: string): Promise<void> {
     const text = message.trim();
     if (!text || this.loadingSubject.value) {
       return;
@@ -54,34 +119,117 @@ export class AgentChatService {
 
     this.addMessage({ role: 'user', text });
     this.loadingSubject.next(true);
+    const controller = new AbortController();
+    this.controller = controller;
 
-    this.request = this.store
-      .pipe(
-        select(selectBackendApiRoot),
-        first(),
-        mergeMap((apiRoot) =>
-          this.http.post<AgentChatResponse>(`${apiRoot}/agent/chat`, {
-            message: text,
-            history: this.history,
-          })
-        ),
-        finalize(() => this.loadingSubject.next(false))
-      )
-      .subscribe({
-        next: (response) => {
-          this.history = response.history;
-          this.addMessage({ role: 'agent', text: response.message });
-        },
-        error: (error: HttpErrorResponse) => {
-          this.addMessage({ role: 'error', text: error.error?.error || error.message });
-        },
+    try {
+      const apiRoot = await firstValueFrom(this.store.pipe(select(selectBackendApiRoot)));
+      const response = await fetch(`${apiRoot}/agent/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ message: text, history: this.history }),
+        signal: controller.signal,
       });
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || `${response.status} ${response.statusText}`);
+      }
+
+      let finished = false;
+      await readServerSentEvents(response.body, (event, data) => {
+        if (!controller.signal.aborted) {
+          finished = this.handleEvent(event, JSON.parse(data)) || finished;
+        }
+      });
+      if (!finished && !controller.signal.aborted) {
+        throw new Error('The connection closed before the agent finished.');
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.finishAgentMessage();
+        this.addMessage({
+          role: 'error',
+          text: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } finally {
+      if (this.controller === controller) {
+        this.controller = undefined;
+        this.loadingSubject.next(false);
+      }
+    }
   }
 
   reset(): void {
-    this.request?.unsubscribe();
+    this.controller?.abort();
+    this.controller = undefined;
+    this.loadingSubject.next(false);
     this.history = [];
     this.messagesSubject.next([]);
+  }
+
+  /** Returns true when the event ends the turn. */
+  private handleEvent(event: string, data: unknown): boolean {
+    switch (event) {
+      case 'tool_start': {
+        const start = data as ToolStartEvent;
+        const step: AgentChatStep = {
+          id: start.id,
+          label: agentStepLabel(start),
+          status: 'running',
+        };
+        this.updateAgentMessage((message) => ({ ...message, steps: [...message.steps, step] }));
+        return false;
+      }
+      case 'tool_end': {
+        const end = data as ToolEndEvent;
+        this.updateAgentMessage((message) => ({
+          ...message,
+          steps: message.steps.map((step) =>
+            step.id === end.id
+              ? { ...step, status: end.isError ? 'error' : 'done', error: end.error }
+              : step
+          ),
+        }));
+        return false;
+      }
+      case 'done': {
+        const done = data as DoneEvent;
+        this.history = done.history;
+        this.updateAgentMessage((message) => ({ ...message, text: done.message }));
+        this.finishAgentMessage();
+        return true;
+      }
+      case 'error':
+        throw new Error((data as { error?: string })?.error || 'The agent failed.');
+      default:
+        return false;
+    }
+  }
+
+  /** Updates the pending agent message of the current turn, creating it if needed. */
+  private updateAgentMessage(update: (message: AgentChatMessage) => AgentChatMessage): void {
+    const messages = this.messagesSubject.value;
+    const last = messages[messages.length - 1];
+    if (last?.role === 'agent' && last.pending) {
+      this.messagesSubject.next([...messages.slice(0, -1), update(last)]);
+    } else {
+      this.messagesSubject.next([
+        ...messages,
+        update({ role: 'agent', text: '', steps: [], pending: true }),
+      ]);
+    }
+  }
+
+  private finishAgentMessage(): void {
+    const messages = this.messagesSubject.value;
+    const last = messages[messages.length - 1];
+    if (last?.role === 'agent' && last.pending) {
+      const steps = last.steps.map((step) =>
+        step.status === 'running' ? { ...step, status: 'error' as const } : step
+      );
+      this.messagesSubject.next([...messages.slice(0, -1), { ...last, steps, pending: false }]);
+    }
   }
 
   private addMessage(message: AgentChatMessage): void {

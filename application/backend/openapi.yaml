@@ -93,50 +93,19 @@ paths:
                   description: The planner's current OptimizeToursRequest, attached to the message as context
       responses:
         200:
-          description:
-            The agent's reply, the updated history, and a trace of the tool calls it made this turn.
+          description: >-
+            A `text/event-stream` of Server-Sent Events, one JSON object per `data` line:
+            `tool_start` (`{id, name, solvingMode?, reference?}`) and
+            `tool_end` (`{id, name, isError, error?}`) for each tool call as it runs, then
+            `done` (`{message, history}`) with the agent's Markdown reply and the updated history,
+            or `error` (`{error}`) if the agent failed.
           content:
-            application/json:
+            text/event-stream:
               schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    description: Agent reply (Markdown)
-                  history:
-                    type: array
-                    items: {}
-                  scenario:
-                    type: object
-                    description: Latest OptimizeToursRequest sent to the Route Optimization MCP server this turn
-                  solution:
-                    type: object
-                    description: Latest OptimizeToursResponse returned by a solve this turn
-                  toolCalls:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        args:
-                          type: object
-                        isError:
-                          type: boolean
-                        result: {}
+                type: string
         400:
           description:
             Invalid request body, message too long, or conversation message limit reached.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-        500:
-          description:
-            The agent failed to run.
           content:
             application/json:
               schema:

@@ -17,7 +17,6 @@ limitations under the License.
 import type { Client } from "@modelcontextprotocol/client";
 import {
   type Content,
-  type FunctionCall,
   type FunctionDeclaration,
   GoogleGenAI,
   type Part,
@@ -41,19 +40,23 @@ const READ_SKILL_REFERENCE_TOOL = "read_skill_reference";
 type McpTool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type McpCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
 
-export interface AgentToolCall {
-  name: string;
-  args: Record<string, unknown>;
+interface ToolResult {
   isError: boolean;
   result: unknown;
+}
+
+export type AgentEvent =
+  | { type: "tool_start"; id: string; name: string; solvingMode?: string; reference?: string }
+  | { type: "tool_end"; id: string; name: string; isError: boolean; error?: string };
+
+export interface AgentChatOptions {
+  onEvent?: (event: AgentEvent) => void;
+  signal?: AbortSignal;
 }
 
 export interface AgentChatResult {
   message: string;
   history: Content[];
-  toolCalls: AgentToolCall[];
-  scenario?: Record<string, unknown>;
-  solution?: unknown;
 }
 
 let genAI: GoogleGenAI | undefined;
@@ -160,53 +163,48 @@ function summarizeMcpResult(result: McpCallToolResult): { isError: boolean; outp
 }
 
 async function executeFunctionCall(
-  call: FunctionCall,
+  name: string,
+  args: Record<string, unknown>,
   mcpClient: Client,
-  mcpToolNames: Set<string>
-): Promise<AgentToolCall> {
-  const name = call.name ?? "";
-  const args = call.args ?? {};
-
+  mcpToolNames: Set<string>,
+  signal?: AbortSignal
+): Promise<ToolResult> {
   try {
     if (name === READ_SKILL_REFERENCE_TOOL) {
-      const result = await readSkillReference(String(args.reference ?? ""));
-      return { name, args, isError: false, result };
+      return { isError: false, result: await readSkillReference(String(args.reference ?? "")) };
     }
 
     if (!mcpToolNames.has(name)) {
-      return { name, args, isError: true, result: `Unknown tool: ${name}` };
+      return { isError: true, result: `Unknown tool: ${name}` };
     }
 
-    const { isError, output } = summarizeMcpResult(await mcpClient.callTool({ name, arguments: args }));
-    return { name, args, isError, result: output };
+    const { isError, output } = summarizeMcpResult(
+      await mcpClient.callTool({ name, arguments: args }, { signal })
+    );
+    return { isError, result: output };
   } catch (err) {
-    return { name, args, isError: true, result: err instanceof Error ? err.message : String(err) };
+    signal?.throwIfAborted();
+    return { isError: true, result: err instanceof Error ? err.message : String(err) };
   }
 }
 
-function extractArtifacts(toolCalls: AgentToolCall[]): Pick<AgentChatResult, "scenario" | "solution"> {
-  let scenario: Record<string, unknown> | undefined;
-  let solution: unknown;
-
-  for (const call of toolCalls) {
-    if (call.name === "optimize_tours" || call.name === "optimize_tours_long_running") {
-      scenario = { ...call.args };
-      delete scenario.parent;
-      delete scenario.solvingMode;
-    }
-    if (call.isError) {
-      continue;
-    }
-    if (call.name === "optimize_tours" && call.args.solvingMode !== "VALIDATE_ONLY") {
-      solution = call.result;
-    }
-    const operation = call.result as { done?: boolean; response?: unknown } | undefined;
-    if (call.name === "get_operation" && operation?.done && operation.response) {
-      solution = operation.response;
-    }
+function toolStartEvent(id: string, name: string, args: Record<string, unknown>): AgentEvent {
+  const event: AgentEvent = { type: "tool_start", id, name };
+  if (typeof args.solvingMode === "string") {
+    event.solvingMode = args.solvingMode;
   }
+  if (name === READ_SKILL_REFERENCE_TOOL && typeof args.reference === "string") {
+    event.reference = args.reference;
+  }
+  return event;
+}
 
-  return { scenario, solution };
+function toolEndEvent(id: string, name: string, { isError, result }: ToolResult): AgentEvent {
+  if (!isError) {
+    return { type: "tool_end", id, name, isError };
+  }
+  const error = typeof result === "string" ? result : JSON.stringify(result);
+  return { type: "tool_end", id, name, isError, error: error.slice(0, 500) };
 }
 
 function buildUserMessage(message: string, scenario?: unknown): string {
@@ -219,11 +217,14 @@ function buildUserMessage(message: string, scenario?: unknown): string {
 /**
  * Runs one chat turn through a Gemini agent equipped with the route-optimization-api skill
  * and the Route Optimization MCP server tools. `history` is the value returned by the previous turn.
+ * Tool progress is reported through `onEvent`; aborting `signal` stops the turn before any further
+ * model or tool calls.
  */
 export async function chatWithRouteOptimizationAgent(
   message: string,
   history: Content[] = [],
-  scenario?: unknown
+  scenario?: unknown,
+  { onEvent, signal }: AgentChatOptions = {}
 ): Promise<AgentChatResult> {
   const projectId = process.env.PROJECT_ID?.trim();
   if (!projectId) {
@@ -263,14 +264,16 @@ export async function chatWithRouteOptimizationAgent(
       systemInstruction: buildSystemInstruction(skill, projectId, [...mcpToolNames]),
       tools: [{ functionDeclarations }],
       maxOutputTokens,
+      abortSignal: signal,
     };
     const contents: Content[] = [
       ...history,
       { role: "user", parts: [{ text: buildUserMessage(message, scenario) }] },
     ];
-    const toolCalls: AgentToolCall[] = [];
+    let toolCallCount = 0;
 
     for (let turn = 0; turn < maxTurns; turn++) {
+      signal?.throwIfAborted();
       const response = await ai.models.generateContent({ model, contents, config });
       const candidate = response.candidates?.[0];
       if (String(candidate?.finishReason) === "MAX_TOKENS") {
@@ -287,24 +290,24 @@ export async function chatWithRouteOptimizationAgent(
 
       const functionCalls = response.functionCalls ?? [];
       if (!functionCalls.length) {
-        return {
-          message: response.text ?? "",
-          history: contents,
-          toolCalls,
-          ...extractArtifacts(toolCalls),
-        };
+        return { message: response.text ?? "", history: contents };
       }
 
       const responseParts: Part[] = [];
       for (const call of functionCalls) {
-        const toolCall = await executeFunctionCall(call, mcpClient, mcpToolNames);
-        log.logger.debug({ tool: toolCall.name, isError: toolCall.isError }, "Agent tool call");
-        toolCalls.push(toolCall);
+        signal?.throwIfAborted();
+        const id = String(++toolCallCount);
+        const name = call.name ?? "";
+        const args = call.args ?? {};
+        onEvent?.(toolStartEvent(id, name, args));
+        const toolResult = await executeFunctionCall(name, args, mcpClient, mcpToolNames, signal);
+        onEvent?.(toolEndEvent(id, name, toolResult));
+        log.logger.debug({ tool: name, isError: toolResult.isError }, "Agent tool call");
         responseParts.push({
           functionResponse: {
             id: call.id,
-            name: toolCall.name,
-            response: toolCall.isError ? { error: toolCall.result } : { output: toolCall.result },
+            name,
+            response: toolResult.isError ? { error: toolResult.result } : { output: toolResult.result },
           },
         });
       }

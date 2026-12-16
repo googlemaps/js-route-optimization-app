@@ -47,10 +47,39 @@ router.post("/chat", async (req: Request, res: Response) => {
     return;
   }
 
+  const controller = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) {
+      controller.abort();
+    }
+  });
+
+  res.status(200).set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+  const sendEvent = (event: string, data: unknown) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    // compression() buffers output until flushed
+    res.flush();
+  };
+
   try {
-    res.status(200).send(await chatWithRouteOptimizationAgent(message, history, scenario));
+    const result = await chatWithRouteOptimizationAgent(message, history, scenario, {
+      signal: controller.signal,
+      onEvent: ({ type, ...data }) => sendEvent(type, data),
+    });
+    sendEvent("done", result);
   } catch (error) {
-    log.logger.error(error);
-    res.status(500).send({ error: error instanceof Error ? error.message : String(error) });
+    if (controller.signal.aborted) {
+      log.logger.info("Agent chat aborted by client");
+    } else {
+      log.logger.error(error);
+      sendEvent("error", { error: error instanceof Error ? error.message : String(error) });
+    }
+  } finally {
+    res.end();
   }
 });

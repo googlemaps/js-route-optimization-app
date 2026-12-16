@@ -53,6 +53,40 @@ main {
     }
   }
 
+  .steps {
+    font-size: 0.85em;
+    color: #5f6368;
+
+    summary {
+      cursor: pointer;
+    }
+
+    &[open]:not(:last-child) {
+      margin-bottom: 0.5rem;
+    }
+
+    ul {
+      margin: 0.25rem 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .done .icon {
+      color: #188038;
+    }
+
+    .error .icon,
+    .step-error {
+      color: #c5221f;
+    }
+  }
+
   &.error {
     background: #fce8e6;
     color: #c5221f;

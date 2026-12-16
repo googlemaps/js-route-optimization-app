@@ -14,86 +14,212 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideMockStore } from '@ngrx/store/testing';
 import * as fromConfig from '../selectors/config.selectors';
-import { AgentChatMessage, AgentChatService } from './agent-chat.service';
+import { AgentChatMessage, AgentChatService, agentStepLabel } from './agent-chat.service';
+
+function sseText(...events: [string, unknown][]): string {
+  return events
+    .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    .join('');
+}
+
+function sseResponse(...events: [string, unknown][]): Response {
+  return new Response(sseText(...events), {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+function controllableResponse(): {
+  response: Response;
+  push: (text: string) => void;
+  close: () => void;
+} {
+  let controller: ReadableStreamDefaultController<Uint8Array>;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) });
+  return {
+    response: new Response(stream, { status: 200 }),
+    push: (text) => controller.enqueue(encoder.encode(text)),
+    close: () => controller.close(),
+  };
+}
+
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
 describe('AgentChatService', () => {
   let service: AgentChatService;
-  let http: HttpTestingController;
+  let fetchSpy: jasmine.Spy<typeof fetch>;
   let messages: AgentChatMessage[];
   let loading: boolean;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      imports: [HttpClientTestingModule],
       providers: [
         provideMockStore({
           selectors: [{ selector: fromConfig.selectBackendApiRoot, value: '/api' }],
         }),
       ],
     });
+    fetchSpy = spyOn(window, 'fetch');
     service = TestBed.inject(AgentChatService);
-    http = TestBed.inject(HttpTestingController);
     service.messages$.subscribe((value) => (messages = value));
     service.loading$.subscribe((value) => (loading = value));
   });
 
-  afterEach(() => http.verify());
+  function requestBody(call: number): any {
+    return JSON.parse(fetchSpy.calls.argsFor(call)[1].body as string);
+  }
 
-  it('should send messages and the previous history', () => {
-    service.send('Hello');
+  it('should show live steps, then the reply, and send the history on the next turn', async () => {
+    const stream = controllableResponse();
+    fetchSpy.and.resolveTo(stream.response);
+
+    const sending = service.send('Hello');
     expect(loading).toBeTrue();
-    const first = http.expectOne('/api/agent/chat');
-    expect(first.request.body).toEqual({ message: 'Hello', history: [] });
-    first.flush({ message: 'Hi there', history: ['h1'] });
+    await tick();
+    expect(fetchSpy.calls.argsFor(0)[0]).toBe('/api/agent/chat');
+    expect(requestBody(0)).toEqual({ message: 'Hello', history: [] });
+
+    const startEvent = sseText([
+      'tool_start',
+      { id: '1', name: 'optimize_tours', solvingMode: 'VALIDATE_ONLY' },
+    ]);
+    stream.push(startEvent.slice(0, 20));
+    await tick();
+    expect(messages.length).toBe(1);
+
+    stream.push(startEvent.slice(20));
+    await tick();
+    expect(messages[1]).toEqual({
+      role: 'agent',
+      text: '',
+      steps: [{ id: '1', label: 'Validate request', status: 'running' }],
+      pending: true,
+    });
+
+    stream.push(
+      sseText(
+        ['tool_end', { id: '1', name: 'optimize_tours', isError: false }],
+        ['done', { message: 'Valid.', history: ['h1'] }]
+      )
+    );
+    stream.close();
+    await sending;
 
     expect(loading).toBeFalse();
     expect(messages).toEqual([
       { role: 'user', text: 'Hello' },
-      { role: 'agent', text: 'Hi there' },
+      {
+        role: 'agent',
+        text: 'Valid.',
+        steps: [{ id: '1', label: 'Validate request', status: 'done', error: undefined }],
+        pending: false,
+      },
     ]);
 
-    service.send('Again');
-    const second = http.expectOne('/api/agent/chat');
-    expect(second.request.body).toEqual({ message: 'Again', history: ['h1'] });
-    second.flush({ message: 'Ok', history: ['h1', 'h2'] });
+    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Ok', history: ['h1', 'h2'] }]));
+    await service.send('Again');
+    expect(requestBody(1)).toEqual({ message: 'Again', history: ['h1'] });
+    expect(messages[3]).toEqual({ role: 'agent', text: 'Ok', steps: [], pending: false });
   });
 
-  it('should ignore empty messages and messages sent while loading', () => {
-    service.send('   ');
-    http.expectNone('/api/agent/chat');
+  it('should ignore empty messages and messages sent while loading', async () => {
+    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Done', history: [] }]));
 
-    service.send('First');
-    service.send('Second');
-    http.expectOne('/api/agent/chat').flush({ message: 'Done', history: [] });
+    await service.send('   ');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const first = service.send('First');
+    await service.send('Second');
+    await first;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(messages.map((m) => m.text)).toEqual(['First', 'Done']);
   });
 
-  it('should add an error message when the request fails', () => {
-    service.send('Hello');
-    http
-      .expectOne('/api/agent/chat')
-      .flush({ error: 'model unavailable' }, { status: 500, statusText: 'Server Error' });
+  it('should show the error of a rejected request', async () => {
+    fetchSpy.and.resolveTo(
+      new Response(JSON.stringify({ error: 'Message is too long' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await service.send('Hello');
 
     expect(loading).toBeFalse();
-    expect(messages[1]).toEqual({ role: 'error', text: 'model unavailable' });
+    expect(messages[1]).toEqual({ role: 'error', text: 'Message is too long' });
   });
 
-  it('should reset the conversation and cancel a pending request', () => {
-    service.send('Hello');
-    const pending = http.expectOne('/api/agent/chat');
-    service.reset();
+  it('should keep completed steps and show the error of a failed turn', async () => {
+    fetchSpy.and.resolveTo(
+      sseResponse(
+        ['tool_start', { id: '1', name: 'get_operation' }],
+        ['tool_end', { id: '1', name: 'get_operation', isError: true, error: 'Not found' }],
+        ['tool_start', { id: '2', name: 'get_operation' }],
+        ['error', { error: 'model unavailable' }]
+      )
+    );
 
-    expect(pending.cancelled).toBeTrue();
+    await service.send('Hello');
+
+    expect(messages[1].pending).toBeFalse();
+    expect(messages[1].steps.map(({ status, error }) => [status, error])).toEqual([
+      ['error', 'Not found'],
+      ['error', undefined],
+    ]);
+    expect(messages[2]).toEqual({ role: 'error', text: 'model unavailable' });
+  });
+
+  it('should show an error when the stream ends before the agent finishes', async () => {
+    fetchSpy.and.resolveTo(sseResponse());
+
+    await service.send('Hello');
+
+    expect(messages[1].role).toBe('error');
+  });
+
+  it('should reset the conversation and abort a pending request', async () => {
+    let signal: AbortSignal;
+    fetchSpy.and.callFake(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal;
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        })
+    );
+
+    const sending = service.send('Hello');
+    await tick();
+    service.reset();
+    await sending;
+
+    expect(signal.aborted).toBeTrue();
     expect(messages).toEqual([]);
     expect(loading).toBeFalse();
 
-    service.send('New');
-    const next = http.expectOne('/api/agent/chat');
-    expect(next.request.body.history).toEqual([]);
-    next.flush({ message: 'Ok', history: [] });
+    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Ok', history: [] }]));
+    await service.send('New');
+    expect(requestBody(1).history).toEqual([]);
+  });
+
+  it('should label agent steps', () => {
+    expect(agentStepLabel({ id: '1', name: 'optimize_tours', solvingMode: 'DEFAULT_SOLVE' })).toBe(
+      'Solve (billable)'
+    );
+    expect(agentStepLabel({ id: '1', name: 'optimize_tours' })).toBe('Solve (billable)');
+    expect(agentStepLabel({ id: '1', name: 'optimize_tours_long_running' })).toBe(
+      'Start long-running solve (billable)'
+    );
+    expect(agentStepLabel({ id: '1', name: 'get_operation' })).toBe('Check solve status');
+    expect(
+      agentStepLabel({
+        id: '1',
+        name: 'read_skill_reference',
+        reference: 'references/vehicle_fleet.md',
+      })
+    ).toBe('Read reference: vehicle_fleet.md');
   });
 });

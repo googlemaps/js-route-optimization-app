@@ -3,6 +3,25 @@
     <div class="messages">
       <div>
         <div *ngFor="let message of messages$ | async" class="message" [ngClass]="message.role">
+          <details *ngIf="message.steps?.length" class="steps" [open]="message.pending">
+            <summary>
+              {{ message.steps.length }} {{ message.steps.length === 1 ? 'step' : 'steps' }}
+            </summary>
+            <ul>
+              <li *ngFor="let step of message.steps" [ngClass]="step.status">
+                <mat-spinner
+                  *ngIf="step.status === 'running'; else stepIcon"
+                  diameter="12"></mat-spinner>
+                <ng-template #stepIcon>
+                  <span class="icon">{{ step.status === 'done' ? '✓' : '✗' }}</span>
+                </ng-template>
+                <span>
+                  {{ step.label }}
+                  <span *ngIf="step.error" class="step-error">: {{ step.error }}</span>
+                </span>
+              </li>
+            </ul>
+          </details>
           <div *ngIf="message.html; else plainText" [innerHTML]="message.html"></div>
           <ng-template #plainText>{{ message.text }}</ng-template>
         </div>
