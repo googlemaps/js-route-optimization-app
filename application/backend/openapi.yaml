@@ -90,13 +90,16 @@ paths:
                   items: {}
                 scenario:
                   type: object
-                  description: The planner's current OptimizeToursRequest, attached to the message as context
+                  description: >-
+                    The chat's current scenario (an OptimizeToursRequest without `parent` and `solvingMode`),
+                    as last returned in a `scenario` event. Limited to `AGENT_MAX_SCENARIO_LENGTH` characters of JSON.
       responses:
         200:
           description: >-
             A `text/event-stream` of Server-Sent Events, one JSON object per `data` line:
             `tool_start` (`{id, name, solvingMode?, reference?}`) and
-            `tool_end` (`{id, name, isError, error?}`) for each tool call as it runs, then
+            `tool_end` (`{id, name, isError, error?}`) for each tool call as it runs,
+            `scenario` (`{scenario}`) when the agent replaces the current scenario, then
             `done` (`{message, history}`) with the agent's Markdown reply and the updated history,
             or `error` (`{error}`) if the agent failed.
           content:
@@ -105,7 +108,7 @@ paths:
                 type: string
         400:
           description:
-            Invalid request body, message too long, or conversation message limit reached.
+            Invalid request body, message or scenario too large, or conversation message limit reached.
           content:
             application/json:
               schema:

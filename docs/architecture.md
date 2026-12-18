@@ -142,7 +142,7 @@ The backend service is a **Node.js Express API**, written in **TypeScript**.
   to/from Google Cloud Storage with the Google Cloud Storage client library
 - Runs a route optimization agent (Gemini on **Vertex AI**) that uses the
   `route-optimization-api` skill and the **Route Optimization MCP server**,
-  streaming tool progress and the reply to the chat page as Server-Sent Events
+  streaming tool progress, scenario updates, and the reply to the chat page as Server-Sent Events.
 - Requests have 1-hour to allow for long-running optimization requests
 
 ---

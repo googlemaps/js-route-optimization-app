@@ -29,8 +29,17 @@ import { map, take } from 'rxjs/operators';
 import Split from 'split.js';
 import { State } from 'src/app/reducers';
 import { selectMapOptions } from '../../selectors/config.selectors';
-import { AgentChatService } from '../../services/agent-chat.service';
+import { AgentChatService, AgentScenario } from '../../services/agent-chat.service';
+import { FileService } from '../../services/file.service';
 import { MapService } from '../../services/map.service';
+
+function countScenario(scenario: AgentScenario): { vehicles: number; shipments: number } {
+  const model = (scenario.model ?? {}) as { vehicles?: unknown[]; shipments?: unknown[] };
+  return {
+    vehicles: model.vehicles?.length ?? 0,
+    shipments: model.shipments?.length ?? 0,
+  };
+}
 
 @Component({
   selector: 'app-chat-page',
@@ -54,10 +63,18 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     )
   );
   readonly loading$ = this.chat.loading$;
+  readonly scenario$ = this.chat.scenario$.pipe(
+    map((scenario) => (scenario ? { scenario, ...countScenario(scenario) } : null))
+  );
   draft = '';
   private split?: Split.Instance;
 
-  constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
+  constructor(
+    private store: Store<State>,
+    private zone: NgZone,
+    private chat: AgentChatService,
+    private fileService: FileService
+  ) {}
 
   send(): void {
     this.chat.send(this.draft);
@@ -73,6 +90,11 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
 
   reset(): void {
     this.chat.reset();
+  }
+
+  downloadScenario(scenario: AgentScenario): void {
+    const json = JSON.stringify(scenario, null, 2);
+    this.fileService.download('scenario.json', [json], 'application/json');
   }
 
   ngAfterViewInit(): void {

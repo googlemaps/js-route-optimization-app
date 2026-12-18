@@ -27,6 +27,9 @@ export interface AgentChatStep {
   error?: string;
 }
 
+/** A Route Optimization API OptimizeToursRequest without parent and solvingMode. */
+export type AgentScenario = Record<string, unknown>;
+
 export interface AgentChatMessage {
   role: 'user' | 'agent' | 'error';
   text: string;
@@ -60,6 +63,8 @@ export function agentStepLabel({ name, solvingMode, reference }: ToolStartEvent)
       return 'Start long-running solve (billable)';
     case 'get_operation':
       return 'Check solve status';
+    case 'update_scenario':
+      return 'Update scenario';
     case 'read_skill_reference':
       return `Read reference: ${reference?.split('/').pop() ?? ''}`;
     default:
@@ -109,11 +114,13 @@ async function readServerSentEvents(
 export class AgentChatService {
   private readonly messagesSubject = new BehaviorSubject<AgentChatMessage[]>([]);
   private readonly loadingSubject = new BehaviorSubject<boolean>(false);
+  private readonly scenarioSubject = new BehaviorSubject<AgentScenario | null>(null);
   private history: unknown[] = [];
   private controller?: AbortController;
 
   readonly messages$ = this.messagesSubject.asObservable();
   readonly loading$ = this.loadingSubject.asObservable();
+  readonly scenario$ = this.scenarioSubject.asObservable();
 
   constructor(private store: Store<fromRoot.State>) {}
 
@@ -130,10 +137,17 @@ export class AgentChatService {
 
     try {
       const apiRoot = await firstValueFrom(this.store.pipe(select(selectBackendApiRoot)));
+      const requestBody: { message: string; history: unknown[]; scenario?: AgentScenario } = {
+        message: text,
+        history: this.history,
+      };
+      if (this.scenarioSubject.value) {
+        requestBody.scenario = this.scenarioSubject.value;
+      }
       const response = await fetch(`${apiRoot}/agent/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ message: text, history: this.history }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
@@ -176,6 +190,7 @@ export class AgentChatService {
     this.loadingSubject.next(false);
     this.history = [];
     this.messagesSubject.next([]);
+    this.scenarioSubject.next(null);
   }
 
   private handleEvent(event: string, data: unknown): void {
@@ -196,6 +211,8 @@ export class AgentChatService {
           step.id === end.id ? { ...step, status, error: end.error } : step
         ),
       }));
+    } else if (event === 'scenario') {
+      this.scenarioSubject.next((data as { scenario: AgentScenario }).scenario);
     } else if (event === 'done') {
       const done = data as DoneEvent;
       this.history = done.history;

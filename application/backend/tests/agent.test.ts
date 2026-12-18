@@ -119,7 +119,13 @@ describe("agent chat", () => {
     expect(firstRequest.config.maxOutputTokens).toBe(16384);
     expect(
       firstRequest.config.tools[0].functionDeclarations.map((declaration: any) => declaration.name)
-    ).toEqual(["optimize_tours", "optimize_tours_long_running", "get_operation", "read_skill_reference"]);
+    ).toEqual([
+      "optimize_tours",
+      "optimize_tours_long_running",
+      "get_operation",
+      "update_scenario",
+      "read_skill_reference",
+    ]);
 
     mockGenerateContent
       .mockResolvedValueOnce(
@@ -154,15 +160,62 @@ describe("agent chat", () => {
     expect(events[2].event).toBe("done");
   });
 
-  test("attaches the planner scenario to the user message", async () => {
+  test("provides the current scenario to the model in the system instruction", async () => {
     mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "It has 1 vehicle."));
 
     const response = await chat({ message: "Describe my scenario", scenario: { model: MODEL } });
 
     expect(response.statusCode).toBe(200);
-    const userText = mockGenerateContent.mock.calls[0][0].contents[0].parts[0].text;
-    expect(userText).toContain("Describe my scenario");
-    expect(userText).toContain(JSON.stringify({ model: MODEL }));
+    const firstRequest = mockGenerateContent.mock.calls[0][0];
+    expect(firstRequest.contents[0].parts[0].text).toBe("Describe my scenario");
+    expect(firstRequest.config.systemInstruction).toContain(JSON.stringify({ model: MODEL }));
+  });
+
+  test("streams scenario updates and keeps them out of the returned history", async () => {
+    const newScenario = { label: "demo", model: { vehicles: [{}, {}], shipments: [{}] } };
+    mockGenerateContent
+      .mockResolvedValueOnce(
+        modelTurn([{ id: "1", name: "update_scenario", args: { ...newScenario, solvingMode: "DEFAULT_SOLVE" } }])
+      )
+      .mockResolvedValueOnce(modelTurn(undefined, "Scenario ready."));
+
+    const events = parseEvents((await chat({ message: "Build a demo", scenario: { model: MODEL } })).text);
+
+    expect(events.map(({ event }) => event)).toEqual(["tool_start", "scenario", "tool_end", "done"]);
+    expect(events[1].data).toEqual({ scenario: newScenario });
+    expect(mockCallTool).not.toHaveBeenCalled();
+
+    const secondRequest = mockGenerateContent.mock.calls[1][0];
+    expect(secondRequest.config.systemInstruction).toContain(JSON.stringify(newScenario));
+    expect(secondRequest.contents[2].parts[0].functionResponse.response).toEqual({
+      output: "Scenario updated (2 vehicles, 1 shipments).",
+    });
+
+    const history = events[3].data.history;
+    expect(history[1].parts[0].functionCall.args).toEqual({ omitted: "Stored by the app as the current scenario." });
+    expect(JSON.stringify(history)).not.toContain('"demo"');
+  });
+
+  test("reports an update_scenario call without a model as a tool error", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "update_scenario", args: { label: "demo" } }]))
+      .mockResolvedValueOnce(modelTurn(undefined, "Retrying."));
+
+    const events = parseEvents((await chat({ message: "Build a demo" })).text);
+
+    expect(events.map(({ event }) => event)).toEqual(["tool_start", "tool_end", "done"]);
+    expect(events[1].data.isError).toBe(true);
+  });
+
+  test("responds bad request to a scenario that is not an object or is too large", async () => {
+    const notObject = await chat({ message: "Hi", scenario: [MODEL] });
+    expect(notObject.statusCode).toBe(400);
+    expect(notObject.body.error).toBe("scenario must be an object");
+
+    const tooLarge = await chat({ message: "Hi", scenario: { model: { label: "a".repeat(200000) } } });
+    expect(tooLarge.statusCode).toBe(400);
+    expect(tooLarge.body.error).toContain("Scenario is too large");
+    expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
   test("responds bad request to a missing message", async () => {

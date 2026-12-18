@@ -205,6 +205,31 @@ describe('AgentChatService', () => {
     expect(requestBody(1).history).toEqual([]);
   });
 
+  it('should keep the latest scenario, send it on the next turn, and clear it on reset', async () => {
+    let scenario: unknown;
+    service.scenario$.subscribe((value) => (scenario = value));
+    const demo = { model: { vehicles: [{}], shipments: [{}] } };
+    fetchSpy.and.resolveTo(
+      sseResponse(
+        ['tool_start', { id: '1', name: 'update_scenario' }],
+        ['scenario', { scenario: demo }],
+        ['tool_end', { id: '1', name: 'update_scenario', isError: false }],
+        ['done', { message: 'Built.', history: ['h1'] }]
+      )
+    );
+
+    await service.send('Build a demo');
+    expect(scenario).toEqual(demo);
+    expect(messages[1].steps[0].label).toBe('Update scenario');
+
+    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Ok', history: [] }]));
+    await service.send('Describe it');
+    expect(requestBody(1)).toEqual({ message: 'Describe it', history: ['h1'], scenario: demo });
+
+    service.reset();
+    expect(scenario).toBeNull();
+  });
+
   it('should label agent steps', () => {
     expect(agentStepLabel({ id: '1', name: 'optimize_tours', solvingMode: 'DEFAULT_SOLVE' })).toBe(
       'Solve (billable)'

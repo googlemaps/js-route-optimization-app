@@ -1,5 +1,15 @@
 <main>
   <div #chatPane class="chat-pane">
+    <div *ngIf="scenario$ | async as current" class="scenario-bar">
+      <span>
+        Current scenario: {{ current.vehicles }}
+        {{ current.vehicles === 1 ? 'vehicle' : 'vehicles' }}, {{ current.shipments }}
+        {{ current.shipments === 1 ? 'shipment' : 'shipments' }}
+      </span>
+      <button mat-button type="button" (click)="downloadScenario(current.scenario)">
+        Download JSON
+      </button>
+    </div>
     <div class="messages">
       <div>
         <div *ngFor="let message of messages$ | async" class="message" [ngClass]="message.role">

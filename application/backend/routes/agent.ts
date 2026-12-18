@@ -22,7 +22,7 @@ import { chatWithRouteOptimizationAgent, countUserMessages, getAgentLimits } fro
 
 router.post("/chat", async (req: Request, res: Response) => {
   const { message, history, scenario } = req.body ?? {};
-  const { maxMessageLength, maxConversationMessages } = getAgentLimits();
+  const { maxMessageLength, maxConversationMessages, maxScenarioLength } = getAgentLimits();
 
   if (typeof message !== "string" || !message.trim()) {
     res.status(400).send({ error: "Missing required field: message" });
@@ -42,8 +42,12 @@ router.post("/chat", async (req: Request, res: Response) => {
     });
     return;
   }
-  if (scenario !== undefined && (scenario === null || typeof scenario !== "object")) {
+  if (scenario !== undefined && (scenario === null || typeof scenario !== "object" || Array.isArray(scenario))) {
     res.status(400).send({ error: "scenario must be an object" });
+    return;
+  }
+  if (scenario !== undefined && JSON.stringify(scenario).length > maxScenarioLength) {
+    res.status(400).send({ error: `Scenario is larger than the maximum allowed ${maxScenarioLength} characters` });
     return;
   }
 
