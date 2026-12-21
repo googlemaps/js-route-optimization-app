@@ -22,6 +22,52 @@ import { State } from 'src/app/reducers';
 import { UIActions } from '../actions';
 import { MapService } from './map.service';
 
+// top-down/left-right icon order as layed out in sprite
+export const VISIT_REQUEST_ICON_ORDER = [
+  'dropoff-amber',
+  'dropoff-blue-grey-skipped',
+  'dropoff-blue-grey',
+  'dropoff-blue',
+  'dropoff-brown',
+  'dropoff-cyan',
+  'dropoff-deep-orange',
+  'dropoff-deep-purple',
+  'dropoff-green',
+  'dropoff-grey',
+  'dropoff-indigo',
+  'dropoff-light-blue',
+  'dropoff-light-green',
+  'dropoff-lime',
+  'dropoff-orange',
+  'dropoff-pink',
+  'dropoff-purple',
+  'dropoff-red',
+  'dropoff-teal',
+  'dropoff-yellow',
+  'dropoff',
+  'pickup-amber',
+  'pickup-blue-grey-skipped',
+  'pickup-blue-grey',
+  'pickup-blue',
+  'pickup-brown',
+  'pickup-cyan',
+  'pickup-deep-orange',
+  'pickup-deep-purple',
+  'pickup-green',
+  'pickup-grey',
+  'pickup-indigo',
+  'pickup-light-blue',
+  'pickup-light-green',
+  'pickup-lime',
+  'pickup-orange',
+  'pickup-pink',
+  'pickup-purple',
+  'pickup-red',
+  'pickup-teal',
+  'pickup-yellow',
+  'pickup',
+];
+
 export abstract class BaseVisitRequestLayer {
   constructor(
     protected mapService: MapService,
@@ -54,51 +100,7 @@ export abstract class BaseVisitRequestLayer {
   readonly defaultColor = 'blue-grey';
   readonly defaultSelectedColor = 'red';
 
-  // top-down/left-right icon order as layed out in sprite
-  readonly iconMappingOrder = [
-    'dropoff-amber',
-    'dropoff-blue-grey-skipped',
-    'dropoff-blue-grey',
-    'dropoff-blue',
-    'dropoff-brown',
-    'dropoff-cyan',
-    'dropoff-deep-orange',
-    'dropoff-deep-purple',
-    'dropoff-green',
-    'dropoff-grey',
-    'dropoff-indigo',
-    'dropoff-light-blue',
-    'dropoff-light-green',
-    'dropoff-lime',
-    'dropoff-orange',
-    'dropoff-pink',
-    'dropoff-purple',
-    'dropoff-red',
-    'dropoff-teal',
-    'dropoff-yellow',
-    'dropoff',
-    'pickup-amber',
-    'pickup-blue-grey-skipped',
-    'pickup-blue-grey',
-    'pickup-blue',
-    'pickup-brown',
-    'pickup-cyan',
-    'pickup-deep-orange',
-    'pickup-deep-purple',
-    'pickup-green',
-    'pickup-grey',
-    'pickup-indigo',
-    'pickup-light-blue',
-    'pickup-light-green',
-    'pickup-lime',
-    'pickup-orange',
-    'pickup-pink',
-    'pickup-purple',
-    'pickup-red',
-    'pickup-teal',
-    'pickup-yellow',
-    'pickup',
-  ];
+  readonly iconMappingOrder = VISIT_REQUEST_ICON_ORDER;
 
   protected createIconMapping(iconSize: [number, number]): any {
     const mapping = {};

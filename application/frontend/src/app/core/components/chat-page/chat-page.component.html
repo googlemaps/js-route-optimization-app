@@ -51,7 +51,10 @@
     </form>
   </div>
   <div #mapPane class="map-pane">
-    <app-map-wrapper mapId="chat-map-container" [options]="options$ | async"></app-map-wrapper>
+    <app-map-wrapper
+      mapId="chat-map-container"
+      [options]="options$ | async"
+      (mapInitialize)="onMapInitialize($event)"></app-map-wrapper>
     <app-chat-state-panel
       *ngIf="scenario$ | async as scenario"
       [scenario]="scenario"

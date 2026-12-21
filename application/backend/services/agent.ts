@@ -250,7 +250,13 @@ async function solveScenario(
   if (!scenario) {
     return { isError: true, result: NO_SCENARIO_ERROR };
   }
-  const { isError, output } = await callOptimizeTours(mcpClient, projectId, scenario, "DEFAULT_SOLVE", signal);
+  const { isError, output } = await callOptimizeTours(
+    mcpClient,
+    projectId,
+    { ...scenario, populatePolylines: true },
+    "DEFAULT_SOLVE",
+    signal
+  );
   if (isError || !output || typeof output !== "object") {
     return { isError: true, result: output };
   }
@@ -277,13 +283,33 @@ async function readReference(reference: string): Promise<ToolResult> {
   }
 }
 
+/** Removes the encoded route polylines, which only the map needs. */
+function withoutPolylines(solution: Solution): Solution {
+  if (!Array.isArray(solution.routes)) {
+    return solution;
+  }
+  const routes = solution.routes.map((route) => {
+    const routeCopy = { ...route };
+    delete routeCopy.routePolyline;
+    if (Array.isArray(routeCopy.transitions)) {
+      routeCopy.transitions = routeCopy.transitions.map((transition: Record<string, unknown>) => {
+        const transitionCopy = { ...transition };
+        delete transitionCopy.routePolyline;
+        return transitionCopy;
+      });
+    }
+    return routeCopy;
+  });
+  return { ...solution, routes };
+}
+
 function toJsonBlock(value: unknown): string {
   return `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``;
 }
 
 function buildSystemInstruction(skill: Skill, { scenario, solution }: AgentChatState): string {
   const currentScenario = scenario ? toJsonBlock(scenario) : "There is no current scenario.";
-  const currentSolution = solution ? toJsonBlock(solution) : "There is no current solution.";
+  const currentSolution = solution ? toJsonBlock(withoutPolylines(solution)) : "There is no current solution.";
 
   return `You are a route optimization assistant embedded in the Fleet Routing App.
 
@@ -307,7 +333,7 @@ Environment:
 - The Google Maps Route Optimization MCP server (\`routeoptimization\`) IS installed, but the app calls it for you. Instead of \`optimize_tours\`, use the app's tools:
   - \`${VALIDATE_SCENARIO_TOOL}\` calls \`optimize_tours\` with \`solvingMode: "VALIDATE_ONLY"\` on the current scenario (free).
   - \`${SOLVE_SCENARIO_TOOL}\` calls \`optimize_tours\` with \`solvingMode: "DEFAULT_SOLVE"\` on the current scenario (billable). Follow the skill's billing confirmation rules before calling it.
-  - The app sets \`parent\` (the GCP project is already configured; never ask for a project ID) and \`solvingMode\`.
+  - The app sets \`parent\` (the GCP project is already configured; never ask for a project ID) and \`solvingMode\`, and always requests route polylines, which the app draws on its map. They are omitted from the current solution below.
 - The Google Maps Experience Agent Tools MCP server (\`resolve_names\`) is NOT installed. Use latitude/longitude coordinates for locations.
 - You have no file system access. Instead of saving the OptimizeToursRequest or the response to files, use the app's current scenario and solution.
 - Respond in Markdown.

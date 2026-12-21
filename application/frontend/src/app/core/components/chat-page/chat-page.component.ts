@@ -25,11 +25,14 @@ import {
 } from '@angular/core';
 import { select, Store } from '@ngrx/store';
 import { marked } from 'marked';
+import { combineLatest, Subscription } from 'rxjs';
 import { map, take } from 'rxjs/operators';
 import Split from 'split.js';
 import { State } from 'src/app/reducers';
+import { MapInitializeEvent } from '../../containers/map-wrapper/map-wrapper.component';
 import { selectMapOptions } from '../../selectors/config.selectors';
 import { AgentChatService } from '../../services/agent-chat.service';
+import { ChatMapLayer } from '../../services/chat-map-layer.service';
 import { MapService } from '../../services/map.service';
 
 @Component({
@@ -37,7 +40,7 @@ import { MapService } from '../../services/map.service';
   templateUrl: './chat-page.component.html',
   styleUrls: ['./chat-page.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [MapService],
+  providers: [MapService, ChatMapLayer],
 })
 export class ChatPageComponent implements AfterViewInit, OnDestroy {
   @ViewChild('chatPane', { static: true }) private chatPane!: ElementRef<HTMLElement>;
@@ -58,8 +61,14 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   readonly solution$ = this.chat.solution$;
   draft = '';
   private split?: Split.Instance;
+  private mapSubscription?: Subscription;
 
-  constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
+  constructor(
+    private store: Store<State>,
+    private zone: NgZone,
+    private chat: AgentChatService,
+    private chatMapLayer: ChatMapLayer
+  ) {}
 
   send(): void {
     this.chat.send(this.draft);
@@ -85,6 +94,13 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     this.chat.clearSolution();
   }
 
+  onMapInitialize({ map: chatMap }: MapInitializeEvent): void {
+    this.chatMapLayer.setMap(chatMap);
+    this.mapSubscription = combineLatest([this.scenario$, this.solution$]).subscribe(
+      ([scenario, solution]) => this.chatMapLayer.render(scenario, solution)
+    );
+  }
+
   ngAfterViewInit(): void {
     this.zone.runOutsideAngular(() => {
       this.split = Split([this.chatPane.nativeElement, this.mapPane.nativeElement], {
@@ -104,5 +120,6 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.split?.destroy();
+    this.mapSubscription?.unsubscribe();
   }
 }

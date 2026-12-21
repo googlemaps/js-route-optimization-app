@@ -127,20 +127,22 @@ describe("agent chat", () => {
     mockGenerateContent
       .mockResolvedValueOnce(modelTurn([{ id: "3", name: "solve_scenario", args: {} }]))
       .mockResolvedValueOnce(modelTurn(undefined, "Solved."));
-    mockCallTool.mockResolvedValue({ structuredContent: SOLUTION, content: [] });
+    const solutionWithPolyline = { ...SOLUTION, routes: [{ vehicleIndex: 0, routePolyline: { points: "_p~iF~ps|U" } }] };
+    mockCallTool.mockResolvedValue({ structuredContent: solutionWithPolyline, content: [] });
 
     const second = await chat({ message: "Yes, proceed", history: firstDone.data.history, scenario: { model: MODEL } });
 
     const secondEvents = parseEvents(second.text);
     expect(secondEvents.map(({ event }) => event)).toEqual(["tool_start", "solution", "tool_end", "done"]);
-    expect(secondEvents[1].data).toEqual({ solution: SOLUTION });
-    expect(mockCallTool.mock.calls[1][0].arguments.solvingMode).toBe("DEFAULT_SOLVE");
+    expect(secondEvents[1].data).toEqual({ solution: solutionWithPolyline });
+    expect(mockCallTool.mock.calls[1][0].arguments).toMatchObject({ solvingMode: "DEFAULT_SOLVE", populatePolylines: true });
     expect(secondEvents[3].data.message).toBe("Solved.");
     expect(secondEvents[3].data.history).toHaveLength(8);
     expect(mockGenerateContent.mock.calls[2][0].contents.slice(0, 4)).toEqual(firstDone.data.history);
 
     const afterSolve = mockGenerateContent.mock.calls[3][0];
     expect(afterSolve.config.systemInstruction).toContain(JSON.stringify(SOLUTION));
+    expect(afterSolve.config.systemInstruction).not.toContain("_p~iF~ps|U");
     expect(afterSolve.contents[6].parts[0].functionResponse.response).toEqual({
       output: "Solved (total cost 12.5, 1 vehicles used, 0 shipments skipped).",
     });
