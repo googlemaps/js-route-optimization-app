@@ -69,8 +69,9 @@ paths:
     post:
       description:
         Sends one chat message to a Gemini (Vertex AI) agent equipped with the
-        `route-optimization-api` skill and the **Route Optimization** MCP server tools.
-        Conversation state is held by the client and sent back as `history` on each turn.
+        `route-optimization-api` skill. The agent builds and edits the chat's scenario and validates
+        and solves it through the **Route Optimization** MCP server.
+        Conversation state is held by the client and sent back as `history`, `scenario`, and `solution` on each turn.
       requestBody:
         required: true
         content:
@@ -93,13 +94,20 @@ paths:
                   description: >-
                     The chat's current scenario (an OptimizeToursRequest without `parent` and `solvingMode`),
                     as last returned in a `scenario` event. Limited to `AGENT_MAX_SCENARIO_LENGTH` characters of JSON.
+                solution:
+                  type: object
+                  description: >-
+                    The chat's current solution (an OptimizeToursResponse), as last returned in a `solution` event.
+                    Omit it once a later `scenario` event replaced the scenario.
+                    Limited to `AGENT_MAX_SOLUTION_LENGTH` characters of JSON.
       responses:
         200:
           description: >-
             A `text/event-stream` of Server-Sent Events, one JSON object per `data` line:
-            `tool_start` (`{id, name, solvingMode?, reference?}`) and
+            `tool_start` (`{id, name, reference?}`) and
             `tool_end` (`{id, name, isError, error?}`) for each tool call as it runs,
-            `scenario` (`{scenario}`) when the agent replaces the current scenario, then
+            `scenario` (`{scenario}`) when the agent replaces the current scenario (which discards the solution),
+            `solution` (`{solution}`) when the agent solves the current scenario, then
             `done` (`{message, history}`) with the agent's Markdown reply and the updated history,
             or `error` (`{error}`) if the agent failed.
           content:
@@ -108,7 +116,7 @@ paths:
                 type: string
         400:
           description:
-            Invalid request body, message or scenario too large, or conversation message limit reached.
+            Invalid request body, message, scenario, or solution too large, or conversation message limit reached.
           content:
             application/json:
               schema:

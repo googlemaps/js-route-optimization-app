@@ -204,6 +204,7 @@ Populate `application/.env` file with the details of your Google Cloud project a
 | AGENT_MAX_CONVERSATION_MESSAGES | Maximum number of user messages in one agent conversation before a new chat must be started | `50` |
 | AGENT_MAX_OUTPUT_TOKENS | Maximum output tokens (including thinking) per Gemini call made by the route optimization agent | `16384` |
 | AGENT_MAX_SCENARIO_LENGTH | Maximum size, in characters of JSON, of the chat scenario sent to the route optimization agent | `200000` |
+| AGENT_MAX_SOLUTION_LENGTH | Maximum size, in characters of JSON, of the chat solution sent to the route optimization agent; larger solutions are rejected when solving | `200000` |
 
 Template:
 

@@ -1,12 +1,22 @@
 <main>
   <div #chatPane class="chat-pane">
-    <div *ngIf="scenario$ | async as current" class="scenario-bar">
+    <div *ngIf="scenario$ | async as current" class="state-bar">
       <span>
         Current scenario: {{ current.vehicles }}
         {{ current.vehicles === 1 ? 'vehicle' : 'vehicles' }}, {{ current.shipments }}
         {{ current.shipments === 1 ? 'shipment' : 'shipments' }}
       </span>
       <button mat-button type="button" (click)="downloadScenario(current.scenario)">
+        Download JSON
+      </button>
+    </div>
+    <div *ngIf="solution$ | async as current" class="state-bar">
+      <span>
+        Solution: {{ current.usedVehicles }}
+        {{ current.usedVehicles === 1 ? 'vehicle' : 'vehicles' }} used,
+        {{ current.skippedShipments }} skipped, total cost {{ current.totalCost | number: '1.0-2' }}
+      </span>
+      <button mat-button type="button" (click)="downloadSolution(current.solution)">
         Download JSON
       </button>
     </div>

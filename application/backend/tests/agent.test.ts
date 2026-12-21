@@ -47,7 +47,7 @@ import { chatWithRouteOptimizationAgent } from "../services/agent";
 
 const PARENT = "projects/test-project-id-does-not-exist";
 const MODEL = { vehicles: [{}], shipments: [{}] };
-const SOLUTION = { routes: [{ vehicleIndex: 0 }] };
+const SOLUTION = { routes: [{ vehicleIndex: 0 }], metrics: { totalCost: 12.5, usedVehicleCount: 1 } };
 
 function modelTurn(functionCalls?: { id: string; name: string; args: Record<string, unknown> }[], text?: string) {
   const parts = functionCalls ? functionCalls.map((functionCall) => ({ functionCall })) : [{ text }];
@@ -86,13 +86,13 @@ describe("agent chat", () => {
       .mockResolvedValueOnce(
         modelTurn([
           { id: "1", name: "read_skill_reference", args: { reference: "references/vehicle_fleet.md" } },
-          { id: "2", name: "optimize_tours", args: { parent: PARENT, solvingMode: "VALIDATE_ONLY", model: MODEL } },
+          { id: "2", name: "validate_scenario", args: {} },
         ])
       )
       .mockResolvedValueOnce(modelTurn(undefined, "Valid. Solving will incur charges, proceed?"));
-    mockCallTool.mockResolvedValue({ content: [{ type: "text", text: "{}" }] });
+    mockCallTool.mockResolvedValue({ structuredContent: {}, content: [] });
 
-    const first = await chat({ message: "Plan a test route" });
+    const first = await chat({ message: "Plan a test route", scenario: { model: MODEL } });
 
     expect(first.statusCode).toBe(200);
     expect(first.headers["content-type"]).toContain("text/event-stream");
@@ -103,61 +103,88 @@ describe("agent chat", () => {
         data: { id: "1", name: "read_skill_reference", reference: "references/vehicle_fleet.md" },
       },
       { event: "tool_end", data: { id: "1", name: "read_skill_reference", isError: false } },
-      { event: "tool_start", data: { id: "2", name: "optimize_tours", solvingMode: "VALIDATE_ONLY" } },
-      { event: "tool_end", data: { id: "2", name: "optimize_tours", isError: false } },
+      { event: "tool_start", data: { id: "2", name: "validate_scenario" } },
+      { event: "tool_end", data: { id: "2", name: "validate_scenario", isError: false } },
     ]);
     const firstDone = firstEvents[4];
     expect(firstDone.event).toBe("done");
     expect(Object.keys(firstDone.data)).toEqual(["message", "history"]);
     expect(firstDone.data.message).toBe("Valid. Solving will incur charges, proceed?");
     expect(firstDone.data.history).toHaveLength(4);
+    expect(mockCallTool.mock.calls[0][0]).toEqual({
+      name: "optimize_tours",
+      arguments: { model: MODEL, parent: PARENT, solvingMode: "VALIDATE_ONLY" },
+    });
 
     const firstRequest = mockGenerateContent.mock.calls[0][0];
     expect(firstRequest.config.systemInstruction).toContain('<skill name="route-optimization-api">');
-    expect(firstRequest.config.systemInstruction).toContain(PARENT);
     expect(firstRequest.config.systemInstruction).toContain("I can only help with route optimization");
     expect(firstRequest.config.maxOutputTokens).toBe(16384);
     expect(
       firstRequest.config.tools[0].functionDeclarations.map((declaration: any) => declaration.name)
-    ).toEqual([
-      "optimize_tours",
-      "optimize_tours_long_running",
-      "get_operation",
-      "update_scenario",
-      "read_skill_reference",
-    ]);
+    ).toEqual(["update_scenario", "validate_scenario", "solve_scenario", "read_skill_reference"]);
 
     mockGenerateContent
-      .mockResolvedValueOnce(
-        modelTurn([{ id: "3", name: "optimize_tours", args: { parent: PARENT, solvingMode: "DEFAULT_SOLVE", model: MODEL } }])
-      )
+      .mockResolvedValueOnce(modelTurn([{ id: "3", name: "solve_scenario", args: {} }]))
       .mockResolvedValueOnce(modelTurn(undefined, "Solved."));
     mockCallTool.mockResolvedValue({ structuredContent: SOLUTION, content: [] });
 
-    const second = await chat({ message: "Yes, proceed", history: firstDone.data.history });
+    const second = await chat({ message: "Yes, proceed", history: firstDone.data.history, scenario: { model: MODEL } });
 
     const secondEvents = parseEvents(second.text);
-    expect(secondEvents.map(({ event }) => event)).toEqual(["tool_start", "tool_end", "done"]);
-    expect(secondEvents[0].data.solvingMode).toBe("DEFAULT_SOLVE");
-    expect(secondEvents[2].data.message).toBe("Solved.");
-    expect(secondEvents[2].data.history).toHaveLength(8);
+    expect(secondEvents.map(({ event }) => event)).toEqual(["tool_start", "solution", "tool_end", "done"]);
+    expect(secondEvents[1].data).toEqual({ solution: SOLUTION });
+    expect(mockCallTool.mock.calls[1][0].arguments.solvingMode).toBe("DEFAULT_SOLVE");
+    expect(secondEvents[3].data.message).toBe("Solved.");
+    expect(secondEvents[3].data.history).toHaveLength(8);
     expect(mockGenerateContent.mock.calls[2][0].contents.slice(0, 4)).toEqual(firstDone.data.history);
+
+    const afterSolve = mockGenerateContent.mock.calls[3][0];
+    expect(afterSolve.config.systemInstruction).toContain(JSON.stringify(SOLUTION));
+    expect(afterSolve.contents[6].parts[0].functionResponse.response).toEqual({
+      output: "Solved (total cost 12.5, 1 vehicles used, 0 shipments skipped).",
+    });
     expect(mockClose).toHaveBeenCalledTimes(2);
   });
 
-  test("reports failed tool calls in the tool_end event", async () => {
+  test("reports validation errors and calls without a scenario as tool errors", async () => {
+    const validationErrors = [{ errorMessage: "Missing location" }];
     mockGenerateContent
-      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "optimize_tours", args: { model: MODEL } }]))
-      .mockResolvedValueOnce(modelTurn(undefined, "The request is invalid."));
-    mockCallTool.mockResolvedValue({ isError: true, content: [{ type: "text", text: "Missing parent" }] });
+      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "validate_scenario", args: {} }]))
+      .mockResolvedValueOnce(modelTurn(undefined, "The scenario is invalid."));
+    mockCallTool.mockResolvedValue({ structuredContent: { validationErrors }, content: [] });
 
-    const events = parseEvents((await chat({ message: "Solve" })).text);
+    const invalid = parseEvents((await chat({ message: "Validate", scenario: { model: MODEL } })).text);
 
-    expect(events[1]).toEqual({
+    expect(invalid[1]).toEqual({
       event: "tool_end",
-      data: { id: "1", name: "optimize_tours", isError: true, error: "Missing parent" },
+      data: { id: "1", name: "validate_scenario", isError: true, error: JSON.stringify({ validationErrors }) },
     });
-    expect(events[2].event).toBe("done");
+    expect(invalid[2].event).toBe("done");
+
+    mockGenerateContent
+      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "solve_scenario", args: {} }]))
+      .mockResolvedValueOnce(modelTurn(undefined, "There is nothing to solve."));
+
+    const missing = parseEvents((await chat({ message: "Solve" })).text);
+
+    expect(missing[1].data.isError).toBe(true);
+    expect(missing[1].data.error).toContain("There is no current scenario");
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
+  test("provides the current solution to the model and discards it when the scenario changes", async () => {
+    const newScenario = { model: { vehicles: [{}, {}], shipments: [{}] } };
+    mockGenerateContent
+      .mockResolvedValueOnce(modelTurn([{ id: "1", name: "update_scenario", args: newScenario }]))
+      .mockResolvedValueOnce(modelTurn(undefined, "Added a vehicle."));
+
+    await chat({ message: "Add a vehicle", scenario: { model: MODEL }, solution: SOLUTION });
+
+    expect(mockGenerateContent.mock.calls[0][0].config.systemInstruction).toContain(JSON.stringify(SOLUTION));
+    const afterUpdate = mockGenerateContent.mock.calls[1][0].config.systemInstruction;
+    expect(afterUpdate).not.toContain(JSON.stringify(SOLUTION));
+    expect(afterUpdate).toContain("There is no solution for the current scenario yet.");
   });
 
   test("provides the current scenario to the model in the system instruction", async () => {
@@ -207,14 +234,22 @@ describe("agent chat", () => {
     expect(events[1].data.isError).toBe(true);
   });
 
-  test("responds bad request to a scenario that is not an object or is too large", async () => {
+  test("responds bad request to a scenario or solution that is not an object or is too large", async () => {
     const notObject = await chat({ message: "Hi", scenario: [MODEL] });
     expect(notObject.statusCode).toBe(400);
     expect(notObject.body.error).toBe("scenario must be an object");
 
     const tooLarge = await chat({ message: "Hi", scenario: { model: { label: "a".repeat(200000) } } });
     expect(tooLarge.statusCode).toBe(400);
-    expect(tooLarge.body.error).toContain("Scenario is too large");
+    expect(tooLarge.body.error).toContain("Scenario is larger than the maximum");
+
+    const solutionNotObject = await chat({ message: "Hi", solution: "solved" });
+    expect(solutionNotObject.statusCode).toBe(400);
+    expect(solutionNotObject.body.error).toBe("solution must be an object");
+
+    const solutionTooLarge = await chat({ message: "Hi", solution: { label: "a".repeat(200000) } });
+    expect(solutionTooLarge.statusCode).toBe(400);
+    expect(solutionTooLarge.body.error).toContain("Solution is larger than the maximum");
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
@@ -284,17 +319,17 @@ describe("agent chat", () => {
     const controller = new AbortController();
     mockGenerateContent.mockResolvedValueOnce(
       modelTurn([
-        { id: "1", name: "optimize_tours", args: { solvingMode: "VALIDATE_ONLY" } },
-        { id: "2", name: "optimize_tours", args: { solvingMode: "DEFAULT_SOLVE" } },
+        { id: "1", name: "validate_scenario", args: {} },
+        { id: "2", name: "solve_scenario", args: {} },
       ])
     );
     mockCallTool.mockImplementation(async () => {
       controller.abort();
-      return { content: [{ type: "text", text: "{}" }] };
+      return { structuredContent: {}, content: [] };
     });
 
     await expect(
-      chatWithRouteOptimizationAgent("Solve", [], undefined, { signal: controller.signal })
+      chatWithRouteOptimizationAgent("Solve", [], { scenario: { model: MODEL } }, { signal: controller.signal })
     ).rejects.toThrow();
 
     expect(mockCallTool).toHaveBeenCalledTimes(1);

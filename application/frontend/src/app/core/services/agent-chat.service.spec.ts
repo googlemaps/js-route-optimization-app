@@ -83,10 +83,7 @@ describe('AgentChatService', () => {
     expect(fetchSpy.calls.argsFor(0)[0]).toBe('/api/agent/chat');
     expect(requestBody(0)).toEqual({ message: 'Hello', history: [] });
 
-    const startEvent = sseText([
-      'tool_start',
-      { id: '1', name: 'optimize_tours', solvingMode: 'VALIDATE_ONLY' },
-    ]);
+    const startEvent = sseText(['tool_start', { id: '1', name: 'validate_scenario' }]);
     stream.push(startEvent.slice(0, 20));
     await tick();
     expect(messages.length).toBe(1);
@@ -96,13 +93,13 @@ describe('AgentChatService', () => {
     expect(messages[1]).toEqual({
       role: 'agent',
       text: '',
-      steps: [{ id: '1', label: 'Validate request', status: 'running' }],
+      steps: [{ id: '1', label: 'Validate scenario', status: 'running' }],
       pending: true,
     });
 
     stream.push(
       sseText(
-        ['tool_end', { id: '1', name: 'optimize_tours', isError: false }],
+        ['tool_end', { id: '1', name: 'validate_scenario', isError: false }],
         ['done', { message: 'Valid.', history: ['h1'] }]
       )
     );
@@ -115,7 +112,7 @@ describe('AgentChatService', () => {
       {
         role: 'agent',
         text: 'Valid.',
-        steps: [{ id: '1', label: 'Validate request', status: 'done', error: undefined }],
+        steps: [{ id: '1', label: 'Validate scenario', status: 'done', error: undefined }],
         pending: false,
       },
     ]);
@@ -205,40 +202,51 @@ describe('AgentChatService', () => {
     expect(requestBody(1).history).toEqual([]);
   });
 
-  it('should keep the latest scenario, send it on the next turn, and clear it on reset', async () => {
+  it('should keep the latest scenario and solution, send them each turn, and clear them', async () => {
     let scenario: unknown;
+    let solution: unknown;
     service.scenario$.subscribe((value) => (scenario = value));
+    service.solution$.subscribe((value) => (solution = value));
     const demo = { model: { vehicles: [{}], shipments: [{}] } };
+    const solved = { routes: [{ vehicleIndex: 0 }] };
     fetchSpy.and.resolveTo(
       sseResponse(
         ['tool_start', { id: '1', name: 'update_scenario' }],
         ['scenario', { scenario: demo }],
         ['tool_end', { id: '1', name: 'update_scenario', isError: false }],
-        ['done', { message: 'Built.', history: ['h1'] }]
+        ['tool_start', { id: '2', name: 'solve_scenario' }],
+        ['solution', { solution: solved }],
+        ['tool_end', { id: '2', name: 'solve_scenario', isError: false }],
+        ['done', { message: 'Solved.', history: ['h1'] }]
       )
     );
 
-    await service.send('Build a demo');
+    await service.send('Build and solve a demo');
     expect(scenario).toEqual(demo);
-    expect(messages[1].steps[0].label).toBe('Update scenario');
+    expect(solution).toEqual(solved);
 
-    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Ok', history: [] }]));
-    await service.send('Describe it');
-    expect(requestBody(1)).toEqual({ message: 'Describe it', history: ['h1'], scenario: demo });
+    const changed = { model: { vehicles: [{}, {}], shipments: [{}] } };
+    fetchSpy.and.resolveTo(
+      sseResponse(['scenario', { scenario: changed }], ['done', { message: 'Ok', history: [] }])
+    );
+    await service.send('Add a vehicle');
+    expect(requestBody(1)).toEqual({
+      message: 'Add a vehicle',
+      history: ['h1'],
+      scenario: demo,
+      solution: solved,
+    });
+    expect(scenario).toEqual(changed);
+    expect(solution).toBeNull();
 
     service.reset();
     expect(scenario).toBeNull();
   });
 
   it('should label agent steps', () => {
-    expect(agentStepLabel({ id: '1', name: 'optimize_tours', solvingMode: 'DEFAULT_SOLVE' })).toBe(
-      'Solve (billable)'
-    );
-    expect(agentStepLabel({ id: '1', name: 'optimize_tours' })).toBe('Solve (billable)');
-    expect(agentStepLabel({ id: '1', name: 'optimize_tours_long_running' })).toBe(
-      'Start long-running solve (billable)'
-    );
-    expect(agentStepLabel({ id: '1', name: 'get_operation' })).toBe('Check solve status');
+    expect(agentStepLabel({ id: '1', name: 'update_scenario' })).toBe('Update scenario');
+    expect(agentStepLabel({ id: '1', name: 'validate_scenario' })).toBe('Validate scenario');
+    expect(agentStepLabel({ id: '1', name: 'solve_scenario' })).toBe('Solve scenario (billable)');
     expect(
       agentStepLabel({
         id: '1',

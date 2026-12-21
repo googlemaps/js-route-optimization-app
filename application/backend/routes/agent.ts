@@ -20,9 +20,13 @@ export const router = express.Router();
 import { log } from "../logging";
 import { chatWithRouteOptimizationAgent, countUserMessages, getAgentLimits } from "../services/agent";
 
+function isObject(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 router.post("/chat", async (req: Request, res: Response) => {
-  const { message, history, scenario } = req.body ?? {};
-  const { maxMessageLength, maxConversationMessages, maxScenarioLength } = getAgentLimits();
+  const { message, history, scenario, solution } = req.body ?? {};
+  const { maxMessageLength, maxConversationMessages, maxScenarioLength, maxSolutionLength } = getAgentLimits();
 
   if (typeof message !== "string" || !message.trim()) {
     res.status(400).send({ error: "Missing required field: message" });
@@ -42,12 +46,20 @@ router.post("/chat", async (req: Request, res: Response) => {
     });
     return;
   }
-  if (scenario !== undefined && (scenario === null || typeof scenario !== "object" || Array.isArray(scenario))) {
+  if (scenario !== undefined && !isObject(scenario)) {
     res.status(400).send({ error: "scenario must be an object" });
     return;
   }
   if (scenario !== undefined && JSON.stringify(scenario).length > maxScenarioLength) {
     res.status(400).send({ error: `Scenario is larger than the maximum allowed ${maxScenarioLength} characters` });
+    return;
+  }
+  if (solution !== undefined && !isObject(solution)) {
+    res.status(400).send({ error: "solution must be an object" });
+    return;
+  }
+  if (solution !== undefined && JSON.stringify(solution).length > maxSolutionLength) {
+    res.status(400).send({ error: `Solution is larger than the maximum allowed ${maxSolutionLength} characters` });
     return;
   }
 
@@ -71,7 +83,7 @@ router.post("/chat", async (req: Request, res: Response) => {
   };
 
   try {
-    const result = await chatWithRouteOptimizationAgent(message, history, scenario, {
+    const result = await chatWithRouteOptimizationAgent(message, history, { scenario, solution }, {
       signal: controller.signal,
       onEvent: ({ type, ...data }) => sendEvent(type, data),
     });

@@ -30,6 +30,9 @@ export interface AgentChatStep {
 /** A Route Optimization API OptimizeToursRequest without parent and solvingMode. */
 export type AgentScenario = Record<string, unknown>;
 
+/** The Route Optimization API OptimizeToursResponse of solving the scenario. */
+export type AgentSolution = Record<string, unknown>;
+
 export interface AgentChatMessage {
   role: 'user' | 'agent' | 'error';
   text: string;
@@ -40,7 +43,6 @@ export interface AgentChatMessage {
 interface ToolStartEvent {
   id: string;
   name: string;
-  solvingMode?: string;
   reference?: string;
 }
 
@@ -55,16 +57,14 @@ interface DoneEvent {
   history: unknown[];
 }
 
-export function agentStepLabel({ name, solvingMode, reference }: ToolStartEvent): string {
+export function agentStepLabel({ name, reference }: ToolStartEvent): string {
   switch (name) {
-    case 'optimize_tours':
-      return solvingMode === 'VALIDATE_ONLY' ? 'Validate request' : 'Solve (billable)';
-    case 'optimize_tours_long_running':
-      return 'Start long-running solve (billable)';
-    case 'get_operation':
-      return 'Check solve status';
     case 'update_scenario':
       return 'Update scenario';
+    case 'validate_scenario':
+      return 'Validate scenario';
+    case 'solve_scenario':
+      return 'Solve scenario (billable)';
     case 'read_skill_reference':
       return `Read reference: ${reference?.split('/').pop() ?? ''}`;
     default:
@@ -115,12 +115,14 @@ export class AgentChatService {
   private readonly messagesSubject = new BehaviorSubject<AgentChatMessage[]>([]);
   private readonly loadingSubject = new BehaviorSubject<boolean>(false);
   private readonly scenarioSubject = new BehaviorSubject<AgentScenario | null>(null);
+  private readonly solutionSubject = new BehaviorSubject<AgentSolution | null>(null);
   private history: unknown[] = [];
   private controller?: AbortController;
 
   readonly messages$ = this.messagesSubject.asObservable();
   readonly loading$ = this.loadingSubject.asObservable();
   readonly scenario$ = this.scenarioSubject.asObservable();
+  readonly solution$ = this.solutionSubject.asObservable();
 
   constructor(private store: Store<fromRoot.State>) {}
 
@@ -137,12 +139,20 @@ export class AgentChatService {
 
     try {
       const apiRoot = await firstValueFrom(this.store.pipe(select(selectBackendApiRoot)));
-      const requestBody: { message: string; history: unknown[]; scenario?: AgentScenario } = {
+      const requestBody: {
+        message: string;
+        history: unknown[];
+        scenario?: AgentScenario;
+        solution?: AgentSolution;
+      } = {
         message: text,
         history: this.history,
       };
       if (this.scenarioSubject.value) {
         requestBody.scenario = this.scenarioSubject.value;
+      }
+      if (this.solutionSubject.value) {
+        requestBody.solution = this.solutionSubject.value;
       }
       const response = await fetch(`${apiRoot}/agent/chat`, {
         method: 'POST',
@@ -191,6 +201,7 @@ export class AgentChatService {
     this.history = [];
     this.messagesSubject.next([]);
     this.scenarioSubject.next(null);
+    this.solutionSubject.next(null);
   }
 
   private handleEvent(event: string, data: unknown): void {
@@ -213,6 +224,9 @@ export class AgentChatService {
       }));
     } else if (event === 'scenario') {
       this.scenarioSubject.next((data as { scenario: AgentScenario }).scenario);
+      this.solutionSubject.next(null);
+    } else if (event === 'solution') {
+      this.solutionSubject.next((data as { solution: AgentSolution }).solution);
     } else if (event === 'done') {
       const done = data as DoneEvent;
       this.history = done.history;
