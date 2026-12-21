@@ -255,6 +255,17 @@ describe("agent chat", () => {
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
+  test("does not count route polylines towards the solution size limit", async () => {
+    mockGenerateContent.mockResolvedValueOnce(modelTurn(undefined, "Hello."));
+    const routePolyline = { points: "a".repeat(200000) };
+    const solution = { ...SOLUTION, routes: [{ routePolyline, transitions: [{ routePolyline }] }] };
+
+    const response = await chat({ message: "Hi", solution });
+
+    expect(response.statusCode).toBe(200);
+    expect(parseEvents(response.text).map(({ event }) => event)).toEqual(["done"]);
+  });
+
   test("responds bad request to a missing message", async () => {
     const response = await chat({});
 

@@ -265,7 +265,7 @@ async function solveScenario(
     return { isError: true, result: { validationErrors } };
   }
   const solution = output as Solution;
-  const length = JSON.stringify(solution).length;
+  const length = JSON.stringify(withoutPolylines(solution)).length;
   if (length > maxSolutionLength) {
     return {
       isError: true,
@@ -284,7 +284,7 @@ async function readReference(reference: string): Promise<ToolResult> {
 }
 
 /** Removes the encoded route polylines, which only the map needs. */
-function withoutPolylines(solution: Solution): Solution {
+export function withoutPolylines(solution: Solution): Solution {
   if (!Array.isArray(solution.routes)) {
     return solution;
   }

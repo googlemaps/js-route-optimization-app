@@ -22,7 +22,6 @@ import { AgentScenario, AgentSolution } from './agent-chat.service';
 import { VEHICLE_ICON_ORDER } from './base-vehicle-layer.service';
 import { VISIT_REQUEST_ICON_ORDER } from './base-visit-request-layer.service';
 import { MATERIAL_COLORS, MATERIAL_COLORS_SELECTED } from './map-theme.service';
-import { MapService } from './map.service';
 
 type Position = [longitude: number, latitude: number];
 type Color = typeof MATERIAL_COLORS.BlueGrey;
@@ -88,6 +87,8 @@ export interface ChatMapData {
 }
 
 const DEFAULT_COLOR = MATERIAL_COLORS.BlueGrey;
+
+const MIN_FIT_SPAN_DEGREES = 0.01;
 
 const TOOLTIP_STYLE = {
   backgroundColor: '#616161',
@@ -255,6 +256,16 @@ function getBounds(data: ChatMapData): google.maps.LatLngBounds {
     ...data.routes.flatMap((route) => route.path),
   ];
   positions.forEach(([lng, lat]) => bounds.extend({ lat, lng }));
+  if (bounds.isEmpty()) {
+    return bounds;
+  }
+  const center = bounds.getCenter();
+  const span = bounds.toSpan();
+  if (span.lat() < MIN_FIT_SPAN_DEGREES && span.lng() < MIN_FIT_SPAN_DEGREES) {
+    const half = MIN_FIT_SPAN_DEGREES / 2;
+    bounds.extend({ lat: center.lat() - half, lng: center.lng() - half });
+    bounds.extend({ lat: center.lat() + half, lng: center.lng() + half });
+  }
   return bounds;
 }
 
@@ -264,11 +275,11 @@ export class ChatMapLayer implements OnDestroy {
   private readonly overlay = new GoogleMapsOverlay({
     getTooltip: ({ object }) => object && { text: object.tooltip, style: TOOLTIP_STYLE },
   });
-  private fittedScenario: AgentScenario | null = null;
-
-  constructor(private mapService: MapService) {}
+  private map?: google.maps.Map;
+  private data: ChatMapData = { visits: [], vehicles: [], routes: [] };
 
   setMap(map: google.maps.Map): void {
+    this.map = map;
     this.overlay.setMap(map);
   }
 
@@ -276,6 +287,7 @@ export class ChatMapLayer implements OnDestroy {
     const data = scenario
       ? toChatMapData(scenario, solution)
       : { visits: [], vehicles: [], routes: [] };
+    this.data = data;
     this.overlay.setProps({
       layers: [
         new PathLayer({
@@ -326,14 +338,14 @@ export class ChatMapLayer implements OnDestroy {
         }),
       ],
     });
+  }
 
-    if (scenario && scenario !== this.fittedScenario) {
-      const bounds = getBounds(data);
-      if (!bounds.isEmpty()) {
-        this.mapService.setBounds(bounds);
-      }
+  /** Fits the map to everything drawn, keeping the given padding in pixels clear. */
+  fitBounds(padding: google.maps.Padding): void {
+    const bounds = getBounds(this.data);
+    if (this.map && !bounds.isEmpty()) {
+      this.map.fitBounds(bounds, padding);
     }
-    this.fittedScenario = scenario;
   }
 
   ngOnDestroy(): void {

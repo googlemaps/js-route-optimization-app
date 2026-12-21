@@ -18,7 +18,7 @@ import express, { Response, Request } from "express";
 export const router = express.Router();
 
 import { log } from "../logging";
-import { chatWithRouteOptimizationAgent, countUserMessages, getAgentLimits } from "../services/agent";
+import { chatWithRouteOptimizationAgent, countUserMessages, getAgentLimits, withoutPolylines } from "../services/agent";
 
 function isObject(value: unknown): boolean {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -58,7 +58,7 @@ router.post("/chat", async (req: Request, res: Response) => {
     res.status(400).send({ error: "solution must be an object" });
     return;
   }
-  if (solution !== undefined && JSON.stringify(solution).length > maxSolutionLength) {
+  if (solution !== undefined && JSON.stringify(withoutPolylines(solution)).length > maxSolutionLength) {
     res.status(400).send({ error: `Solution is larger than the maximum allowed ${maxSolutionLength} characters` });
     return;
   }

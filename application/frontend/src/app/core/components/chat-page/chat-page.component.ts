@@ -15,10 +15,12 @@ limitations under the License.
 */
 
 import {
+  afterNextRender,
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
   NgZone,
   OnDestroy,
   ViewChild,
@@ -31,9 +33,14 @@ import Split from 'split.js';
 import { State } from 'src/app/reducers';
 import { MapInitializeEvent } from '../../containers/map-wrapper/map-wrapper.component';
 import { selectMapOptions } from '../../selectors/config.selectors';
-import { AgentChatService } from '../../services/agent-chat.service';
+import { AgentChatService, AgentScenario } from '../../services/agent-chat.service';
 import { ChatMapLayer } from '../../services/chat-map-layer.service';
 import { MapService } from '../../services/map.service';
+import { ChatStatePanelComponent } from '../chat-state-panel/chat-state-panel.component';
+
+const FIT_PADDING = 40;
+const PANEL_BOTTOM_OFFSET = 30;
+const MIN_FIT_HEIGHT = 100;
 
 @Component({
   selector: 'app-chat-page',
@@ -45,6 +52,8 @@ import { MapService } from '../../services/map.service';
 export class ChatPageComponent implements AfterViewInit, OnDestroy {
   @ViewChild('chatPane', { static: true }) private chatPane!: ElementRef<HTMLElement>;
   @ViewChild('mapPane', { static: true }) private mapPane!: ElementRef<HTMLElement>;
+  @ViewChild(ChatStatePanelComponent, { read: ElementRef })
+  private statePanel?: ElementRef<HTMLElement>;
 
   readonly options$ = this.store.pipe(select(selectMapOptions), take(1));
   readonly messages$ = this.chat.messages$.pipe(
@@ -62,12 +71,14 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   draft = '';
   private split?: Split.Instance;
   private mapSubscription?: Subscription;
+  private fittedScenario: AgentScenario | null = null;
 
   constructor(
     private store: Store<State>,
     private zone: NgZone,
     private chat: AgentChatService,
-    private chatMapLayer: ChatMapLayer
+    private chatMapLayer: ChatMapLayer,
+    private injector: Injector
   ) {}
 
   send(): void {
@@ -97,8 +108,28 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   onMapInitialize({ map: chatMap }: MapInitializeEvent): void {
     this.chatMapLayer.setMap(chatMap);
     this.mapSubscription = combineLatest([this.scenario$, this.solution$]).subscribe(
-      ([scenario, solution]) => this.chatMapLayer.render(scenario, solution)
+      ([scenario, solution]) => {
+        this.chatMapLayer.render(scenario, solution);
+        if (scenario && scenario !== this.fittedScenario) {
+          afterNextRender(() => this.chatMapLayer.fitBounds(this.getFitPadding()), {
+            injector: this.injector,
+          });
+        }
+        this.fittedScenario = scenario;
+      }
     );
+  }
+
+  private getFitPadding(): google.maps.Padding {
+    const panelHeight = this.statePanel?.nativeElement.offsetHeight ?? 0;
+    const mapHeight = this.mapPane.nativeElement.offsetHeight;
+    const maxBottom = Math.max(0, mapHeight - FIT_PADDING - MIN_FIT_HEIGHT);
+    return {
+      top: FIT_PADDING,
+      left: FIT_PADDING,
+      right: FIT_PADDING,
+      bottom: Math.min(panelHeight + PANEL_BOTTOM_OFFSET + FIT_PADDING, maxBottom),
+    };
   }
 
   ngAfterViewInit(): void {

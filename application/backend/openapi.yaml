@@ -99,7 +99,7 @@ paths:
                   description: >-
                     The chat's current solution (an OptimizeToursResponse), as last returned in a `solution` event.
                     Omit it once a later `scenario` event replaced the scenario.
-                    Limited to `AGENT_MAX_SOLUTION_LENGTH` characters of JSON.
+                    Limited to `AGENT_MAX_SOLUTION_LENGTH` characters of JSON, not counting route polylines.
       responses:
         200:
           description: >-
