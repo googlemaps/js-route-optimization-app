@@ -200,7 +200,15 @@ export class AgentChatService {
     this.loadingSubject.next(false);
     this.history = [];
     this.messagesSubject.next([]);
+    this.clearScenario();
+  }
+
+  clearScenario(): void {
     this.scenarioSubject.next(null);
+    this.solutionSubject.next(null);
+  }
+
+  clearSolution(): void {
     this.solutionSubject.next(null);
   }
 

@@ -1,0 +1,63 @@
+<details class="state-panel" open>
+  <summary>
+    Scenario: {{ scenarioSummary.vehicles }}
+    {{ scenarioSummary.vehicles === 1 ? 'vehicle' : 'vehicles' }},
+    {{ scenarioSummary.shipments }}
+    {{ scenarioSummary.shipments === 1 ? 'shipment' : 'shipments' }}
+    <ng-container *ngIf="solutionSummary">
+      · Solved, total cost {{ solutionSummary.totalCost | number: '1.0-2' }}
+    </ng-container>
+  </summary>
+  <div class="section">
+    <div class="section-header">
+      <span class="section-title">Scenario</span>
+      <div class="actions">
+        <button mat-button type="button" (click)="viewJson('Scenario', scenario)">View JSON</button>
+        <button mat-button type="button" (click)="download('scenario.json', scenario)">
+          Download
+        </button>
+        <button
+          mat-button
+          type="button"
+          class="clear-scenario"
+          [disabled]="disabled"
+          (click)="clearScenario.emit()">
+          Clear
+        </button>
+      </div>
+    </div>
+  </div>
+  <div *ngIf="solutionSummary" class="section">
+    <div class="section-header">
+      <span class="section-title">Solution</span>
+      <div class="actions">
+        <button mat-button type="button" (click)="viewJson('Solution', solution)">View JSON</button>
+        <button mat-button type="button" (click)="download('solution.json', solution)">
+          Download
+        </button>
+        <button
+          mat-button
+          type="button"
+          class="clear-solution"
+          [disabled]="disabled"
+          (click)="clearSolution.emit()">
+          Clear
+        </button>
+      </div>
+    </div>
+    <dl class="totals">
+      <dt>Total cost</dt>
+      <dd>{{ solutionSummary.totalCost | number: '1.0-2' }}</dd>
+      <dt>Vehicles used</dt>
+      <dd>{{ solutionSummary.usedVehicles }} of {{ scenarioSummary.vehicles }}</dd>
+      <dt>Shipments performed</dt>
+      <dd>{{ solutionSummary.performedShipments }} of {{ scenarioSummary.shipments }}</dd>
+      <dt>Skipped shipments</dt>
+      <dd>{{ solutionSummary.skippedShipments }}</dd>
+      <dt>Travel distance</dt>
+      <dd>{{ solutionSummary.travelDistanceKm | number: '1.0-1' }} km</dd>
+      <dt>Total duration</dt>
+      <dd>{{ solutionSummary.totalDuration }}</dd>
+    </dl>
+  </div>
+</details>

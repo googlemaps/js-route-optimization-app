@@ -282,8 +282,8 @@ function toJsonBlock(value: unknown): string {
 }
 
 function buildSystemInstruction(skill: Skill, { scenario, solution }: AgentChatState): string {
-  const currentScenario = scenario ? toJsonBlock(scenario) : "There is no current scenario yet.";
-  const currentSolution = solution ? toJsonBlock(solution) : "There is no solution for the current scenario yet.";
+  const currentScenario = scenario ? toJsonBlock(scenario) : "There is no current scenario.";
+  const currentSolution = solution ? toJsonBlock(solution) : "There is no current solution.";
 
   return `You are a route optimization assistant embedded in the Fleet Routing App.
 
@@ -313,7 +313,7 @@ Environment:
 - Respond in Markdown.
 
 Current scenario and solution:
-- The app keeps a single current scenario: an OptimizeToursRequest without \`parent\` and \`solvingMode\`, and the solution (OptimizeToursResponse) from the last time it was solved. The user sees both in the app and can download them as JSON, but cannot edit them directly.
+- The app keeps a single current scenario: an OptimizeToursRequest without \`parent\` and \`solvingMode\`, and the solution (OptimizeToursResponse) from the last time it was solved. The user sees both in the app and can download them as JSON or clear them, but cannot edit them directly. Only the scenario and solution below are current, even if the conversation mentions others.
 - Whenever you build or change the scenario, call \`${UPDATE_SCENARIO_TOOL}\` with the complete new scenario (always the full scenario, never only the changes), then \`${VALIDATE_SCENARIO_TOOL}\`. Changing the scenario discards the solution.
 - When the user asks for a demo or test scenario, make up realistic data that matches their request.
 - Answer questions about the solution from the current solution below. Shipments and vehicles are referenced by their index in the scenario.

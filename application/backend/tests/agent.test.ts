@@ -184,7 +184,7 @@ describe("agent chat", () => {
     expect(mockGenerateContent.mock.calls[0][0].config.systemInstruction).toContain(JSON.stringify(SOLUTION));
     const afterUpdate = mockGenerateContent.mock.calls[1][0].config.systemInstruction;
     expect(afterUpdate).not.toContain(JSON.stringify(SOLUTION));
-    expect(afterUpdate).toContain("There is no solution for the current scenario yet.");
+    expect(afterUpdate).toContain("There is no current solution.");
   });
 
   test("provides the current scenario to the model in the system instruction", async () => {

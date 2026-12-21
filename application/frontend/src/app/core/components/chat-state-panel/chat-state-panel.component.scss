@@ -1,0 +1,42 @@
+:host {
+  display: block;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.state-panel summary {
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+}
+
+.section {
+  padding: 0 1rem 0.5rem;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.section-title {
+  font-weight: 500;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  font-size: 0.9em;
+
+  dt {
+    color: #5f6368;
+  }
+
+  dd {
+    margin: 0;
+  }
+}

@@ -20,16 +20,6 @@ main {
   flex-direction: column;
 }
 
-.state-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.25rem 0.5rem 0.25rem 1rem;
-  border-bottom: 1px solid #dadce0;
-  background: #f8f9fa;
-}
-
 .messages {
   flex: 1;
   overflow: auto;
@@ -121,5 +111,17 @@ main {
 }
 
 .map-pane {
+  position: relative;
   overflow: hidden;
+}
+
+// Leaves room for the zoom control on the right and the attribution at the bottom
+app-chat-state-panel {
+  position: absolute;
+  z-index: 1;
+  left: 10px;
+  right: 60px;
+  bottom: 30px;
+  max-height: 50%;
+  overflow: auto;
 }

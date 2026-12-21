@@ -243,6 +243,37 @@ describe('AgentChatService', () => {
     expect(scenario).toBeNull();
   });
 
+  it('should clear the solution alone, or the scenario together with its solution', async () => {
+    let scenario: unknown;
+    let solution: unknown;
+    service.scenario$.subscribe((value) => (scenario = value));
+    service.solution$.subscribe((value) => (solution = value));
+    const demo = { model: { vehicles: [{}], shipments: [{}] } };
+    const solved = { routes: [{ vehicleIndex: 0 }] };
+    const solvedResponse = (): Response =>
+      sseResponse(
+        ['scenario', { scenario: demo }],
+        ['solution', { solution: solved }],
+        ['done', { message: 'Solved.', history: ['h1'] }]
+      );
+
+    fetchSpy.and.resolveTo(solvedResponse());
+    await service.send('Build and solve');
+    service.clearSolution();
+    expect(scenario).toEqual(demo);
+    expect(solution).toBeNull();
+
+    fetchSpy.and.resolveTo(solvedResponse());
+    await service.send('Build and solve again');
+    service.clearScenario();
+    expect(scenario).toBeNull();
+    expect(solution).toBeNull();
+
+    fetchSpy.and.resolveTo(sseResponse(['done', { message: 'Ok', history: [] }]));
+    await service.send('Hi');
+    expect(requestBody(2)).toEqual({ message: 'Hi', history: ['h1'] });
+  });
+
   it('should label agent steps', () => {
     expect(agentStepLabel({ id: '1', name: 'update_scenario' })).toBe('Update scenario');
     expect(agentStepLabel({ id: '1', name: 'validate_scenario' })).toBe('Validate scenario');

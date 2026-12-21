@@ -29,31 +29,8 @@ import { map, take } from 'rxjs/operators';
 import Split from 'split.js';
 import { State } from 'src/app/reducers';
 import { selectMapOptions } from '../../selectors/config.selectors';
-import { AgentChatService, AgentScenario, AgentSolution } from '../../services/agent-chat.service';
-import { FileService } from '../../services/file.service';
+import { AgentChatService } from '../../services/agent-chat.service';
 import { MapService } from '../../services/map.service';
-
-function countScenario(scenario: AgentScenario): { vehicles: number; shipments: number } {
-  const model = (scenario.model ?? {}) as { vehicles?: unknown[]; shipments?: unknown[] };
-  return {
-    vehicles: model.vehicles?.length ?? 0,
-    shipments: model.shipments?.length ?? 0,
-  };
-}
-
-function summarizeSolution(solution: AgentSolution): {
-  usedVehicles: number;
-  skippedShipments: number;
-  totalCost: number;
-} {
-  const metrics = (solution.metrics ?? {}) as { usedVehicleCount?: number; totalCost?: number };
-  const skipped = (solution.skippedShipments ?? []) as unknown[];
-  return {
-    usedVehicles: metrics.usedVehicleCount ?? 0,
-    skippedShipments: skipped.length,
-    totalCost: metrics.totalCost ?? 0,
-  };
-}
 
 @Component({
   selector: 'app-chat-page',
@@ -77,21 +54,12 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     )
   );
   readonly loading$ = this.chat.loading$;
-  readonly scenario$ = this.chat.scenario$.pipe(
-    map((scenario) => (scenario ? { scenario, ...countScenario(scenario) } : null))
-  );
-  readonly solution$ = this.chat.solution$.pipe(
-    map((solution) => (solution ? { solution, ...summarizeSolution(solution) } : null))
-  );
+  readonly scenario$ = this.chat.scenario$;
+  readonly solution$ = this.chat.solution$;
   draft = '';
   private split?: Split.Instance;
 
-  constructor(
-    private store: Store<State>,
-    private zone: NgZone,
-    private chat: AgentChatService,
-    private fileService: FileService
-  ) {}
+  constructor(private store: Store<State>, private zone: NgZone, private chat: AgentChatService) {}
 
   send(): void {
     this.chat.send(this.draft);
@@ -109,14 +77,12 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     this.chat.reset();
   }
 
-  downloadScenario(scenario: AgentScenario): void {
-    const json = JSON.stringify(scenario, null, 2);
-    this.fileService.download('scenario.json', [json], 'application/json');
+  clearScenario(): void {
+    this.chat.clearScenario();
   }
 
-  downloadSolution(solution: AgentSolution): void {
-    const json = JSON.stringify(solution, null, 2);
-    this.fileService.download('solution.json', [json], 'application/json');
+  clearSolution(): void {
+    this.chat.clearSolution();
   }
 
   ngAfterViewInit(): void {
