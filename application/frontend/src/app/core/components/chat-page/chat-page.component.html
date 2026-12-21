@@ -1,6 +1,6 @@
 <main>
   <div #chatPane class="chat-pane">
-    <div class="messages">
+    <div #messageList class="messages">
       <div>
         <div *ngFor="let message of messages$ | async" class="message" [ngClass]="message.role">
           <details *ngIf="message.steps?.length" class="steps" [open]="message.pending">

@@ -52,6 +52,7 @@ const MIN_FIT_HEIGHT = 100;
 export class ChatPageComponent implements AfterViewInit, OnDestroy {
   @ViewChild('chatPane', { static: true }) private chatPane!: ElementRef<HTMLElement>;
   @ViewChild('mapPane', { static: true }) private mapPane!: ElementRef<HTMLElement>;
+  @ViewChild('messageList', { static: true }) private messageList!: ElementRef<HTMLElement>;
   @ViewChild(ChatStatePanelComponent, { read: ElementRef })
   private statePanel?: ElementRef<HTMLElement>;
 
@@ -71,6 +72,7 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   draft = '';
   private split?: Split.Instance;
   private mapSubscription?: Subscription;
+  private messagesSubscription?: Subscription;
   private fittedScenario: AgentScenario | null = null;
 
   constructor(
@@ -132,7 +134,15 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
     };
   }
 
+  private scrollToLatestMessage(): void {
+    const messages = this.messageList.nativeElement.querySelectorAll('.message');
+    messages[messages.length - 1]?.scrollIntoView({ block: 'start' });
+  }
+
   ngAfterViewInit(): void {
+    this.messagesSubscription = this.chat.messages$.subscribe(() => {
+      afterNextRender(() => this.scrollToLatestMessage(), { injector: this.injector });
+    });
     this.zone.runOutsideAngular(() => {
       this.split = Split([this.chatPane.nativeElement, this.mapPane.nativeElement], {
         direction: 'horizontal',
@@ -152,5 +162,6 @@ export class ChatPageComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.split?.destroy();
     this.mapSubscription?.unsubscribe();
+    this.messagesSubscription?.unsubscribe();
   }
 }
