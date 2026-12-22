@@ -18,7 +18,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatLegacyDialog as MatDialog } from '@angular/material/legacy-dialog';
 import { By } from '@angular/platform-browser';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+import { of } from 'rxjs';
 import { MaterialModule } from 'src/app/material';
+import { FileService } from '../../services/file.service';
 import { ChatJsonDialogComponent } from '../chat-json-dialog/chat-json-dialog.component';
 import { ChatStatePanelComponent } from './chat-state-panel.component';
 
@@ -90,6 +92,34 @@ describe('ChatStatePanelComponent', () => {
     fixture.detectChanges();
     expect(fixture.debugElement.query(By.css('.clear-scenario')).nativeElement.disabled).toBeTrue();
     expect(fixture.debugElement.query(By.css('.clear-solution')).nativeElement.disabled).toBeTrue();
+  });
+
+  it('should download the scenario alone, or zipped with the solution once solved', () => {
+    const fileService = TestBed.inject(FileService);
+    const download = spyOn(fileService, 'download');
+    const zipBlob = new Blob(['zip']);
+    const zip = spyOn(fileService, 'zip').and.returnValue(of(zipBlob));
+    function downloadButton(): HTMLButtonElement {
+      return fixture.debugElement.query(By.css('.download')).nativeElement;
+    }
+
+    downloadButton().click();
+    expect(zip).not.toHaveBeenCalled();
+    expect(download).toHaveBeenCalledWith(
+      'scenario.json',
+      [JSON.stringify(scenario, null, 2)],
+      'application/json'
+    );
+
+    fixture.componentRef.setInput('solution', solution);
+    fixture.detectChanges();
+    downloadButton().click();
+    expect(zip).toHaveBeenCalledWith({
+      'scenario.json': JSON.stringify(scenario, null, 2),
+      'solution.json': JSON.stringify(solution, null, 2),
+    });
+    expect(download).toHaveBeenCalledWith('scenario.zip', [zipBlob], 'application/zip');
+    expect(fixture.debugElement.queryAll(By.css('.download')).length).toBe(1);
   });
 
   it('should show the formatted JSON in a dialog', () => {

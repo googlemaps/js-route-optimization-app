@@ -114,8 +114,18 @@ export class ChatStatePanelComponent implements OnChanges {
     });
   }
 
-  download(name: string, value: AgentScenario | AgentSolution): void {
-    const json = JSON.stringify(value, null, 2);
-    this.fileService.download(name, [json], 'application/json');
+  download(): void {
+    const scenarioJson = JSON.stringify(this.scenario, null, 2);
+    if (!this.solution) {
+      this.fileService.download('scenario.json', [scenarioJson], 'application/json');
+      return;
+    }
+    const files = {
+      'scenario.json': scenarioJson,
+      'solution.json': JSON.stringify(this.solution, null, 2),
+    };
+    this.fileService.zip(files).subscribe((blob) => {
+      this.fileService.download('scenario.zip', [blob], 'application/zip');
+    });
   }
 }
